@@ -1,14 +1,11 @@
-import 'package:cloud_firestore/cloud_firestore.dart'
-    hide Order;
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
 import '../models/order.dart';
 
 class FirestoreOrderStorage {
-  static final FirebaseFirestore _firestore =
-      FirebaseFirestore.instance;
+  static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  static CollectionReference<Map<String, dynamic>>
-      get _orders {
+  static CollectionReference<Map<String, dynamic>> get _orders {
     return _firestore.collection('orders');
   }
 
@@ -32,10 +29,7 @@ class FirestoreOrderStorage {
       data['guestUid'] = guestUid;
     }
 
-    await _orders.doc(order.orderNumber).set(
-      data,
-      SetOptions(merge: true),
-    );
+    await _orders.doc(order.orderNumber).set(data, SetOptions(merge: true));
   }
 
   static Future<void> updateOrderStatus({
@@ -44,41 +38,37 @@ class FirestoreOrderStorage {
     required String venueId,
   }) async {
     if (venueId.trim().isEmpty) {
-      return;
+      throw StateError('Заведение не определено');
     }
 
     final orderRef = _orders.doc(orderNumber);
     final orderSnapshot = await orderRef.get();
 
     if (!orderSnapshot.exists) {
-      return;
+      throw StateError('Заказ не найден');
     }
 
     final data = orderSnapshot.data();
 
     if (data == null) {
-      return;
+      throw StateError('Данные заказа отсутствуют');
     }
 
     final orderVenueId = data['venueId']?.toString();
 
     if (orderVenueId != venueId) {
-      return;
+      throw StateError('Заказ принадлежит другому заведению');
     }
 
-    await orderRef.set(
-      {
-        'status': status,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await orderRef.set({
+      'status': status,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
-  static Stream<QuerySnapshot<Map<String, dynamic>>>
-      ordersStream(String venueId) {
-    return _orders
-        .where('venueId', isEqualTo: venueId)
-        .snapshots();
+  static Stream<QuerySnapshot<Map<String, dynamic>>> ordersStream(
+    String venueId,
+  ) {
+    return _orders.where('venueId', isEqualTo: venueId).snapshots();
   }
 }

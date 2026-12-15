@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../../data/firestore_order_storage.dart';
 import '../../data/order_storage.dart';
 import '../../models/order.dart' as app_order;
 
@@ -21,7 +20,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
   void initState() {
     super.initState();
     _venueIdFuture = _loadVenueId();
-    _syncLocalOrders();
+    _refreshOrders();
   }
 
   Future<String?> _loadVenueId() async {
@@ -45,24 +44,22 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
     return venueId;
   }
 
-  Future<void> _syncLocalOrders() async {
+  Future<void> _refreshOrders() async {
     try {
       final venueId = await _venueIdFuture;
 
       if (venueId == null || venueId.isEmpty) return;
 
-      final localOrders = await OrderStorage.getOrders();
-
-      for (final order in localOrders) {
-        if (order.venueId != venueId) continue;
-
-        await FirestoreOrderStorage.saveOrder(
-          order,
-          venueId: venueId,
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .where('venueId', isEqualTo: venueId)
+          .get(const GetOptions(source: Source.server));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ошибка обновления заказов: $e')),
         );
       }
-    } catch (e) {
-      debugPrint('Ошибка синхронизации заказов: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -91,8 +88,6 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
     }
   }
 
-
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -100,9 +95,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D0D0D),
         elevation: 0,
-        iconTheme: const IconThemeData(
-          color: Color(0xFFD4AF37),
-        ),
+        iconTheme: const IconThemeData(color: Color(0xFFD4AF37)),
         title: const Text(
           'Заказы персонала',
           style: TextStyle(
@@ -115,12 +108,9 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
       body: FutureBuilder<String?>(
         future: _venueIdFuture,
         builder: (context, venueSnapshot) {
-          if (venueSnapshot.connectionState ==
-              ConnectionState.waiting) {
+          if (venueSnapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFFD4AF37),
-              ),
+              child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
             );
           }
 
@@ -146,19 +136,14 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
                 .snapshots(),
             builder: (context, snapshot) {
               if (_syncing &&
-                  snapshot.connectionState ==
-                      ConnectionState.waiting) {
+                  snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(
-                  child: CircularProgressIndicator(
-                    color: Color(0xFFD4AF37),
-                  ),
+                  child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
                 );
               }
 
               if (snapshot.hasError) {
-                return _message(
-                  'Ошибка загрузки заказов:\n${snapshot.error}',
-                );
+                return _message('Ошибка загрузки заказов:\n${snapshot.error}');
               }
 
               final documents = snapshot.data?.docs ?? [];
@@ -167,29 +152,23 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
 
               for (final document in documents) {
                 try {
-                  final order = app_order.Order.fromJson(
-                    document.data(),
-                  );
+                  final order = app_order.Order.fromJson(document.data());
 
                   if (order.venueId == venueId) {
                     orders.add(order);
                   }
                 } catch (e) {
-                  debugPrint(
-                    'Ошибка чтения заказа ${document.id}: $e',
-                  );
+                  debugPrint('Ошибка чтения заказа ${document.id}: $e');
                 }
               }
 
-              orders.sort(
-                (a, b) => b.createdAt.compareTo(a.createdAt),
-              );
+              orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
               if (orders.isEmpty) {
                 return RefreshIndicator(
                   color: const Color(0xFFD4AF37),
                   backgroundColor: const Color(0xFF151515),
-                  onRefresh: _syncLocalOrders,
+                  onRefresh: _refreshOrders,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: const [
@@ -215,10 +194,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
                         child: Text(
                           'Новые заказы появятся здесь автоматически.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white54,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: Colors.white54, fontSize: 13),
                         ),
                       ),
                     ],
@@ -228,24 +204,20 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
 
               final newCount = orders
                   .where(
-                    (order) =>
-                        order.status ==
-                        app_order.OrderStatus.newOrder,
+                    (order) => order.status == app_order.OrderStatus.newOrder,
                   )
                   .length;
 
               final activeCount = orders
                   .where(
-                    (order) =>
-                        order.status !=
-                        app_order.OrderStatus.completed,
+                    (order) => order.status != app_order.OrderStatus.completed,
                   )
                   .length;
 
               return RefreshIndicator(
                 color: const Color(0xFFD4AF37),
                 backgroundColor: const Color(0xFF151515),
-                onRefresh: _syncLocalOrders,
+                onRefresh: _refreshOrders,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
@@ -293,10 +265,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
         child: Text(
           message,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 15,
-          ),
+          style: const TextStyle(color: Colors.white70, fontSize: 15),
         ),
       ),
     );
@@ -321,17 +290,11 @@ class _InfoCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFF151515),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: const Color(0xFF252525),
-        ),
+        border: Border.all(color: const Color(0xFF252525)),
       ),
       child: Row(
         children: [
-          Icon(
-            icon,
-            color: const Color(0xFFD4AF37),
-            size: 25,
-          ),
+          Icon(icon, color: const Color(0xFFD4AF37), size: 25),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -339,10 +302,7 @@ class _InfoCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 11,
-                  ),
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -373,8 +333,7 @@ class StaffOrderCard extends StatelessWidget {
   });
 
   Future<void> _nextStatus() async {
-    final nextStatus =
-        app_order.OrderStatus.next(order.status);
+    final nextStatus = app_order.OrderStatus.next(order.status);
 
     if (nextStatus == order.status) return;
 
@@ -426,8 +385,7 @@ class StaffOrderCard extends StatelessWidget {
   }
 
   Widget _buildTableInfo() {
-    if (order.tableName == null ||
-        order.tableName!.isEmpty) {
+    if (order.tableName == null || order.tableName!.isEmpty) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(13),
@@ -446,10 +404,7 @@ class StaffOrderCard extends StatelessWidget {
             SizedBox(width: 9),
             Text(
               'Стол не указан',
-              style: TextStyle(
-                color: Colors.white54,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: Colors.white54, fontSize: 13),
             ),
           ],
         ),
@@ -532,8 +487,7 @@ class StaffOrderCard extends StatelessWidget {
         color: const Color(0xFF151515),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: order.status ==
-                  app_order.OrderStatus.newOrder
+          color: order.status == app_order.OrderStatus.newOrder
               ? const Color(0xFFD4AF37)
               : const Color(0xFF242424),
         ),
@@ -561,9 +515,7 @@ class StaffOrderCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: statusColor.withValues(alpha: 0.4),
-                  ),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.4)),
                 ),
                 child: Text(
                   _statusText(order.status),
@@ -579,16 +531,12 @@ class StaffOrderCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             dateText,
-            style: const TextStyle(
-              color: Colors.white38,
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: Colors.white38, fontSize: 12),
           ),
           const SizedBox(height: 15),
           _buildTableInfo(),
           const SizedBox(height: 14),
-          if (order.customerName.isNotEmpty ||
-              order.phone.isNotEmpty)
+          if (order.customerName.isNotEmpty || order.phone.isNotEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(13),
@@ -643,8 +591,7 @@ class StaffOrderCard extends StatelessWidget {
                 ],
               ),
             ),
-          if (order.customerName.isNotEmpty ||
-              order.phone.isNotEmpty)
+          if (order.customerName.isNotEmpty || order.phone.isNotEmpty)
             const SizedBox(height: 14),
           const Text(
             'СОСТАВ ЗАКАЗА',
@@ -665,8 +612,7 @@ class StaffOrderCard extends StatelessWidget {
                     height: 30,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFD4AF37)
-                          .withValues(alpha: 0.12),
+                      color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -682,18 +628,12 @@ class StaffOrderCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       item.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                      ),
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
                     ),
                   ),
                   Text(
                     '${item.price * item.quantity} сум',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 13,
-                    ),
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
                   ),
                 ],
               ),
@@ -736,10 +676,7 @@ class StaffOrderCard extends StatelessWidget {
               const Expanded(
                 child: Text(
                   'ИТОГО',
-                  style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
                 ),
               ),
               Text(
@@ -757,26 +694,21 @@ class StaffOrderCard extends StatelessWidget {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed:
-                  order.status ==
-                          app_order.OrderStatus.completed
-                      ? null
-                      : () async {
-                          try {
-                            await _nextStatus();
-                          } catch (e) {
-                            if (!context.mounted) return;
+              onPressed: order.status == app_order.OrderStatus.completed
+                  ? null
+                  : () async {
+                      try {
+                        await _nextStatus();
+                      } catch (e) {
+                        if (!context.mounted) return;
 
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Не удалось изменить статус: $e',
-                                ),
-                              ),
-                            );
-                          }
-                        },
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Не удалось изменить статус: $e'),
+                          ),
+                        );
+                      }
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFD4AF37),
                 foregroundColor: Colors.black,

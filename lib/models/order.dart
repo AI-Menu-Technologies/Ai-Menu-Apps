@@ -1,4 +1,4 @@
-﻿class OrderItem {
+class OrderItem {
   final String id;
   final String name;
   final int price;
@@ -12,12 +12,7 @@
   });
 
   Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'price': price,
-      'quantity': quantity,
-    };
+    return {'id': id, 'name': name, 'price': price, 'quantity': quantity};
   }
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
@@ -41,7 +36,6 @@ class OrderStatus {
   static const List<String> all = [
     newOrder,
     accepted,
-    preparing,
     preparing,
     ready,
     served,
@@ -151,11 +145,7 @@ class Order {
       status: json['status'] as String,
       createdAt: DateTime.parse(json['createdAt'] as String),
       items: (json['items'] as List)
-          .map(
-            (item) => OrderItem.fromJson(
-              item as Map<String, dynamic>,
-            ),
-          )
+          .map((item) => OrderItem.fromJson(item as Map<String, dynamic>))
           .toList(),
 
       // Старые заказы могут не иметь venueId.

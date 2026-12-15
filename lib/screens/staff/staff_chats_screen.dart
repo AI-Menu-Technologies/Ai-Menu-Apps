@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -6,18 +7,58 @@ class StaffChatsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return const Center(child: Text('Необходима авторизация'));
+    }
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('staff_users')
+          .doc(user.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text('Ошибка загрузки профиля сотрудника'),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final data = snapshot.data?.data();
+        final venueId = data?['venueId'] as String?;
+
+        if (data?['active'] != true || venueId == null || venueId.isEmpty) {
+          return const Center(child: Text('Нет доступа к чатам заведения'));
+        }
+
+        return _VenueChatsScreen(venueId: venueId);
+      },
+    );
+  }
+}
+
+class _VenueChatsScreen extends StatelessWidget {
+  final String venueId;
+
+  const _VenueChatsScreen({required this.venueId});
+
+  @override
+  Widget build(BuildContext context) {
     final chatsQuery = FirebaseFirestore.instance
         .collection('chats')
-        .orderBy('updatedAt', descending: true);
+        .where('venueId', isEqualTo: venueId);
 
     return Scaffold(
       backgroundColor: const Color(0xFF0D0D0D),
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D0D0D),
         elevation: 0,
-        iconTheme: const IconThemeData(
-          color: Color(0xFFD4AF37),
-        ),
+        iconTheme: const IconThemeData(color: Color(0xFFD4AF37)),
         title: const Text(
           'Панель официанта',
           style: TextStyle(
@@ -27,8 +68,7 @@ class StaffChatsScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: StreamBuilder<
-          QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: chatsQuery.snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -38,25 +78,28 @@ class StaffChatsScreen extends StatelessWidget {
                 child: Text(
                   'Ошибка загрузки чатов:\n\n${snapshot.error}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.redAccent,
-                    fontSize: 14,
-                  ),
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 14),
                 ),
               ),
             );
           }
 
-          if (snapshot.connectionState ==
-              ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFFD4AF37),
-              ),
+              child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
             );
           }
 
-          final chats = snapshot.data?.docs ?? [];
+          final chats = [...?snapshot.data?.docs];
+
+          chats.sort((a, b) {
+            final aTime = a.data()['updatedAt'] as Timestamp?;
+            final bTime = b.data()['updatedAt'] as Timestamp?;
+
+            return (bTime?.millisecondsSinceEpoch ?? 0).compareTo(
+              aTime?.millisecondsSinceEpoch ?? 0,
+            );
+          });
 
           if (chats.isEmpty) {
             return const Center(
@@ -71,10 +114,7 @@ class StaffChatsScreen extends StatelessWidget {
                   SizedBox(height: 16),
                   Text(
                     'Чатов пока нет',
-                    style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: 17,
-                    ),
+                    style: TextStyle(color: Colors.white54, fontSize: 17),
                   ),
                 ],
               ),
@@ -88,21 +128,16 @@ class StaffChatsScreen extends StatelessWidget {
               final data = chats[index].data();
 
               final orderNumber =
-                  data['orderNumber'] as String? ??
-                      chats[index].id;
+                  data['orderNumber'] as String? ?? chats[index].id;
 
               final lastMessage =
-                  data['lastMessage'] as String? ??
-                      'Нет сообщений';
+                  data['lastMessage'] as String? ?? 'Нет сообщений';
 
-              final status =
-                  data['status'] as String? ?? 'new';
+              final status = data['status'] as String? ?? 'new';
 
-              final unreadForStaff =
-                  data['unreadForStaff'] == true;
+              final unreadForStaff = data['unreadForStaff'] == true;
 
-              final updatedAt =
-                  data['updatedAt'] as Timestamp?;
+              final updatedAt = data['updatedAt'] as Timestamp?;
 
               return _ChatCard(
                 orderNumber: orderNumber,
@@ -173,11 +208,9 @@ class _ChatCard extends StatelessWidget {
 
     final date = updatedAt!.toDate();
 
-    final hour =
-        date.hour.toString().padLeft(2, '0');
+    final hour = date.hour.toString().padLeft(2, '0');
 
-    final minute =
-        date.minute.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
 
     return '$hour:$minute';
   }
@@ -203,9 +236,7 @@ class _ChatCard extends StatelessWidget {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => StaffChatScreen(
-                  orderNumber: orderNumber,
-                ),
+                builder: (context) => StaffChatScreen(orderNumber: orderNumber),
               ),
             );
           },
@@ -217,11 +248,8 @@ class _ChatCard extends StatelessWidget {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    color:
-                        const Color(0xFFD4AF37)
-                            .withValues(alpha: 0.12),
-                    borderRadius:
-                        BorderRadius.circular(15),
+                    color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(15),
                   ),
                   child: const Icon(
                     Icons.support_agent,
@@ -232,8 +260,7 @@ class _ChatCard extends StatelessWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
@@ -243,16 +270,14 @@ class _ChatCard extends StatelessWidget {
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 16,
-                                fontWeight:
-                                    FontWeight.bold,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                           if (timeText.isNotEmpty)
                             Text(
                               timeText,
-                              style:
-                                  const TextStyle(
+                              style: const TextStyle(
                                 color: Colors.white38,
                                 fontSize: 11,
                               ),
@@ -263,12 +288,9 @@ class _ChatCard extends StatelessWidget {
                       Text(
                         lastMessage,
                         maxLines: 2,
-                        overflow:
-                            TextOverflow.ellipsis,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: unreadForStaff
-                              ? Colors.white
-                              : Colors.white54,
+                          color: unreadForStaff ? Colors.white : Colors.white54,
                           fontSize: 14,
                           fontWeight: unreadForStaff
                               ? FontWeight.w600
@@ -279,29 +301,15 @@ class _ChatCard extends StatelessWidget {
                       Row(
                         children: [
                           Container(
-                            padding:
-                                const EdgeInsets
-                                    .symmetric(
+                            padding: const EdgeInsets.symmetric(
                               horizontal: 9,
                               vertical: 5,
                             ),
-                            decoration:
-                                BoxDecoration(
-                              color:
-                                  statusColor
-                                      .withValues(
-                                alpha: 0.12,
-                              ),
-                              borderRadius:
-                                  BorderRadius.circular(
-                                20,
-                              ),
+                            decoration: BoxDecoration(
+                              color: statusColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                color:
-                                    statusColor
-                                        .withValues(
-                                  alpha: 0.35,
-                                ),
+                                color: statusColor.withValues(alpha: 0.35),
                               ),
                             ),
                             child: Text(
@@ -309,8 +317,7 @@ class _ChatCard extends StatelessWidget {
                               style: TextStyle(
                                 color: statusColor,
                                 fontSize: 11,
-                                fontWeight:
-                                    FontWeight.bold,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
@@ -325,11 +332,9 @@ class _ChatCard extends StatelessWidget {
                             const Text(
                               'Новое сообщение',
                               style: TextStyle(
-                                color:
-                                    Color(0xFFD4AF37),
+                                color: Color(0xFFD4AF37),
                                 fontSize: 11,
-                                fontWeight:
-                                    FontWeight.bold,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ],
@@ -339,10 +344,7 @@ class _ChatCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Icon(
-                  Icons.chevron_right,
-                  color: Colors.white30,
-                ),
+                const Icon(Icons.chevron_right, color: Colors.white30),
               ],
             ),
           ),
@@ -355,42 +357,30 @@ class _ChatCard extends StatelessWidget {
 class StaffChatScreen extends StatefulWidget {
   final String orderNumber;
 
-  const StaffChatScreen({
-    super.key,
-    required this.orderNumber,
-  });
+  const StaffChatScreen({super.key, required this.orderNumber});
 
   @override
-  State<StaffChatScreen> createState() =>
-      _StaffChatScreenState();
+  State<StaffChatScreen> createState() => _StaffChatScreenState();
 }
 
-class _StaffChatScreenState
-    extends State<StaffChatScreen> {
-  final TextEditingController _controller =
-      TextEditingController();
+class _StaffChatScreenState extends State<StaffChatScreen> {
+  final TextEditingController _controller = TextEditingController();
 
-  final ScrollController _scrollController =
-      ScrollController();
+  final ScrollController _scrollController = ScrollController();
 
-  final FirebaseFirestore _firestore =
-      FirebaseFirestore.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   bool _sending = false;
 
-  CollectionReference<Map<String, dynamic>>
-      get _messages {
+  CollectionReference<Map<String, dynamic>> get _messages {
     return _firestore
         .collection('chats')
         .doc(widget.orderNumber)
         .collection('messages');
   }
 
-  DocumentReference<Map<String, dynamic>>
-      get _chatRef {
-    return _firestore
-        .collection('chats')
-        .doc(widget.orderNumber);
+  DocumentReference<Map<String, dynamic>> get _chatRef {
+    return _firestore.collection('chats').doc(widget.orderNumber);
   }
 
   @override
@@ -401,16 +391,12 @@ class _StaffChatScreenState
 
   Future<void> _setInProgress() async {
     try {
-      await _chatRef.set(
-        {
-          'orderNumber': widget.orderNumber,
-          'status': 'in_progress',
-          'unreadForStaff': false,
-          'updatedAt':
-              FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      await _chatRef.set({
+        'orderNumber': widget.orderNumber,
+        'status': 'in_progress',
+        'unreadForStaff': false,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     } catch (_) {}
   }
 
@@ -430,28 +416,19 @@ class _StaffChatScreenState
 
       final batch = _firestore.batch();
 
-      batch.set(
-        messageRef,
-        {
-          'text': text,
-          'isGuest': false,
-          'createdAt':
-              FieldValue.serverTimestamp(),
-        },
-      );
+      batch.set(messageRef, {
+        'text': text,
+        'isGuest': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
-      batch.set(
-        _chatRef,
-        {
-          'orderNumber': widget.orderNumber,
-          'status': 'in_progress',
-          'unreadForStaff': false,
-          'lastMessage': text,
-          'updatedAt':
-              FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      batch.set(_chatRef, {
+        'orderNumber': widget.orderNumber,
+        'status': 'in_progress',
+        'unreadForStaff': false,
+        'lastMessage': text,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
       await batch.commit();
 
@@ -467,9 +444,7 @@ class _StaffChatScreenState
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Ошибка отправки: $e',
-          ),
+          content: Text('Ошибка отправки: $e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -484,15 +459,11 @@ class _StaffChatScreenState
 
   Future<void> _closeChat() async {
     try {
-      await _chatRef.set(
-        {
-          'status': 'closed',
-          'unreadForStaff': false,
-          'updatedAt':
-              FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      await _chatRef.set({
+        'status': 'closed',
+        'unreadForStaff': false,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
       if (!mounted) {
         return;
@@ -500,9 +471,7 @@ class _StaffChatScreenState
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Чат закрыт',
-          ),
+          content: Text('Чат закрыт'),
           backgroundColor: Color(0xFF1A1A1A),
         ),
       );
@@ -512,12 +481,7 @@ class _StaffChatScreenState
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Ошибка: $e',
-          ),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text('Ошибка: $e'), backgroundColor: Colors.red),
       );
     }
   }
@@ -536,12 +500,9 @@ class _StaffChatScreenState
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D0D0D),
         elevation: 0,
-        iconTheme: const IconThemeData(
-          color: Color(0xFFD4AF37),
-        ),
+        iconTheme: const IconThemeData(color: Color(0xFFD4AF37)),
         title: Column(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
               'Чат с гостем',
@@ -553,10 +514,7 @@ class _StaffChatScreenState
             ),
             Text(
               'Заказ ${widget.orderNumber}',
-              style: const TextStyle(
-                color: Colors.white54,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
           ],
         ),
@@ -574,26 +532,17 @@ class _StaffChatScreenState
       body: Column(
         children: [
           Expanded(
-            child: StreamBuilder<
-                QuerySnapshot<
-                    Map<String, dynamic>>>(
-              stream: _messages
-                  .orderBy('createdAt')
-                  .snapshots(),
-              builder: (
-                context,
-                snapshot,
-              ) {
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _messages.orderBy('createdAt').snapshots(),
+              builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Center(
                     child: Padding(
-                      padding:
-                          const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(20),
                       child: Text(
                         'Ошибка загрузки сообщений:\n\n'
                         '${snapshot.error}',
-                        textAlign:
-                            TextAlign.center,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.redAccent,
                           fontSize: 14,
@@ -603,107 +552,65 @@ class _StaffChatScreenState
                   );
                 }
 
-                if (snapshot.connectionState ==
-                    ConnectionState.waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(
-                    child:
-                        CircularProgressIndicator(
-                      color: Color(0xFFD4AF37),
-                    ),
+                    child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
                   );
                 }
 
-                final messages =
-                    snapshot.data?.docs ?? [];
+                final messages = snapshot.data?.docs ?? [];
 
                 if (messages.isEmpty) {
                   return const Center(
                     child: Text(
                       'Сообщений пока нет',
-                      style: TextStyle(
-                        color: Colors.white54,
-                        fontSize: 15,
-                      ),
+                      style: TextStyle(color: Colors.white54, fontSize: 15),
                     ),
                   );
                 }
 
-                WidgetsBinding.instance
-                    .addPostFrameCallback((_) {
-                  if (_scrollController
-                      .hasClients) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (_scrollController.hasClients) {
                     _scrollController.animateTo(
-                      _scrollController
-                          .position.maxScrollExtent,
-                      duration:
-                          const Duration(
-                        milliseconds: 200,
-                      ),
+                      _scrollController.position.maxScrollExtent,
+                      duration: const Duration(milliseconds: 200),
                       curve: Curves.easeOut,
                     );
                   }
                 });
 
                 return ListView.builder(
-                  controller:
-                      _scrollController,
-                  padding:
-                      const EdgeInsets.all(16),
+                  controller: _scrollController,
+                  padding: const EdgeInsets.all(16),
                   itemCount: messages.length,
-                  itemBuilder: (
-                    context,
-                    index,
-                  ) {
-                    final data =
-                        messages[index].data();
+                  itemBuilder: (context, index) {
+                    final data = messages[index].data();
 
-                    final text =
-                        data['text']
-                                as String? ??
-                            '';
+                    final text = data['text'] as String? ?? '';
 
-                    final isGuest =
-                        data['isGuest'] == true;
+                    final isGuest = data['isGuest'] == true;
 
                     return Align(
                       alignment: isGuest
                           ? Alignment.centerLeft
                           : Alignment.centerRight,
                       child: Container(
-                        constraints:
-                            const BoxConstraints(
-                          maxWidth: 300,
-                        ),
-                        margin:
-                            const EdgeInsets.only(
-                          bottom: 10,
-                        ),
-                        padding:
-                            const EdgeInsets
-                                .symmetric(
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
                           horizontal: 15,
                           vertical: 11,
                         ),
-                        decoration:
-                            BoxDecoration(
+                        decoration: BoxDecoration(
                           color: isGuest
-                              ? const Color(
-                                  0xFF222222,
-                                )
-                              : const Color(
-                                  0xFFD4AF37,
-                                ),
-                          borderRadius:
-                              BorderRadius.circular(
-                            16,
-                          ),
+                              ? const Color(0xFF222222)
+                              : const Color(0xFFD4AF37),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                         child: Text(
                           text,
                           style: TextStyle(
-                            color: isGuest
-                                ? Colors.white
-                                : Colors.black,
+                            color: isGuest ? Colors.white : Colors.black,
                             fontSize: 15,
                           ),
                         ),
@@ -717,49 +624,27 @@ class _StaffChatScreenState
           SafeArea(
             top: false,
             child: Padding(
-              padding:
-                  const EdgeInsets.fromLTRB(
-                12,
-                5,
-                12,
-                12,
-              ),
+              padding: const EdgeInsets.fromLTRB(12, 5, 12, 12),
               child: Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _controller,
-                      style: const TextStyle(
-                        color: Colors.white,
-                      ),
-                      textInputAction:
-                          TextInputAction.send,
+                      style: const TextStyle(color: Colors.white),
+                      textInputAction: TextInputAction.send,
                       onSubmitted: (_) {
                         _sendMessage();
                       },
-                      decoration:
-                          InputDecoration(
-                        hintText:
-                            'Ответить гостю...',
-                        hintStyle:
-                            const TextStyle(
-                          color: Colors.white38,
-                        ),
+                      decoration: InputDecoration(
+                        hintText: 'Ответить гостю...',
+                        hintStyle: const TextStyle(color: Colors.white38),
                         filled: true,
-                        fillColor:
-                            const Color(0xFF191919),
-                        border:
-                            OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(
-                            16,
-                          ),
-                          borderSide:
-                              BorderSide.none,
+                        fillColor: const Color(0xFF191919),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
                         ),
-                        contentPadding:
-                            const EdgeInsets
-                                .symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 14,
                         ),
@@ -771,30 +656,20 @@ class _StaffChatScreenState
                     width: 52,
                     height: 52,
                     child: IconButton(
-                      onPressed: _sending
-                          ? null
-                          : _sendMessage,
-                      style:
-                          IconButton.styleFrom(
-                        backgroundColor:
-                            const Color(
-                          0xFFD4AF37,
-                        ),
+                      onPressed: _sending ? null : _sendMessage,
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFD4AF37),
                       ),
                       icon: _sending
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child:
-                                  CircularProgressIndicator(
+                              child: CircularProgressIndicator(
                                 strokeWidth: 2,
                                 color: Colors.black,
                               ),
                             )
-                          : const Icon(
-                              Icons.send,
-                              color: Colors.black,
-                            ),
+                          : const Icon(Icons.send, color: Colors.black),
                     ),
                   ),
                 ],

@@ -103,7 +103,8 @@ service cloud.firestore {
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.role == resource.data.role
-        && request.resource.data.venueId == resource.data.venueId;
+        && request.resource.data.venueId == resource.data.venueId
+        && request.resource.data.active == resource.data.active;
 
       allow delete: if false;
     }
@@ -203,9 +204,119 @@ service cloud.firestore {
      * ---------------------------------------------------------
      */
 
-    match /orders/{orderId} {
+    function staffOf(venueId) {
+      return isStaff()
+        && venueId is string
+        && get(
+          /databases/$(database)/documents/staff_users/$(request.auth.uid)
+        ).data.venueId == venueId;
+    }
 
-      allow read, write: if isSignedIn();
+    function ownsOrder(data) {
+      return isSignedIn()
+        && data.get('guestUid', '') == request.auth.uid;
+    }
+
+    match /orders/{orderId} {
+      allow read: if ownsOrder(resource.data)
+        || staffOf(resource.data.get('venueId', ''));
+
+      allow create: if ownsOrder(request.resource.data)
+        && request.resource.data.orderNumber == orderId
+        && request.resource.data.venueId is string
+        && exists(
+          /databases/$(database)/documents/venues/$(request.resource.data.venueId)
+        )
+        && request.resource.data.status == 'Новый';
+
+      allow update: if staffOf(resource.data.get('venueId', ''))
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in [
+          'Новый', 'Принят', 'Готовится',
+          'Готов', 'Выдан', 'Завершён'
+        ];
+
+      allow delete: if false;
+    }
+
+    function validChatOrder(orderId, data) {
+      let order = get(
+        /databases/$(database)/documents/orders/$(orderId)
+      ).data;
+
+      return data.orderNumber == orderId
+        && data.guestUid == order.guestUid
+        && data.venueId == order.venueId;
+    }
+
+    function chatGuest(data) {
+      return isSignedIn()
+        && data.get('guestUid', '') == request.auth.uid;
+    }
+
+    function chatAccess(data) {
+      return chatGuest(data)
+        || staffOf(data.get('venueId', ''));
+    }
+
+    match /chats/{orderId} {
+
+      allow read: if chatAccess(resource.data);
+
+      allow create: if chatGuest(request.resource.data)
+        && validChatOrder(orderId, request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'orderNumber', 'guestUid', 'venueId',
+          'status', 'unreadForStaff',
+          'lastMessage', 'updatedAt'
+        ]);
+
+      allow update: if chatAccess(resource.data)
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'status', 'unreadForStaff',
+            'lastMessage', 'updatedAt'
+          ]);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+
+        allow read: if chatAccess(
+          get(
+            /databases/$(database)/documents/chats/$(orderId)
+          ).data
+        );
+
+        allow create: if isSignedIn()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.createdAt == request.time
+          && (
+            (
+              request.resource.data.isGuest == true
+              && request.resource.data.guestUid == request.auth.uid
+              && chatGuest(
+                getAfter(
+                  /databases/$(database)/documents/chats/$(orderId)
+                ).data
+              )
+            )
+            ||
+            (
+              request.resource.data.isGuest == false
+              && staffOf(
+                getAfter(
+                  /databases/$(database)/documents/chats/$(orderId)
+                ).data.venueId
+              )
+            )
+          );
+
+        allow update, delete: if false;
+      }
     }
 
 

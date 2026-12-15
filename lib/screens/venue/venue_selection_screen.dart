@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../auth/guest_auth_screen.dart';
 import '../auth/staff_login_screen.dart';
@@ -29,7 +29,7 @@ class Venue {
 /// переписывания архитектуры приложения.
 const List<Venue> availableVenues = [
   Venue(
-    id: 'thhtrfhrfhrfthgf_1790612261407',
+    id: 'baku_nights_navoiy',
     name: 'Baku Nights Lounge Bar',
     city: 'Navoiy',
   ),

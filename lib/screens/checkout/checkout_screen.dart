@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:flutter/material.dart';
 
 import '../../data/cart_provider.dart';
 import '../../data/order_storage.dart';
@@ -8,10 +9,7 @@ import '../../models/order.dart';
 class CheckoutScreen extends StatefulWidget {
   final CartProvider cart;
 
-  const CheckoutScreen({
-    super.key,
-    required this.cart,
-  });
+  const CheckoutScreen({super.key, required this.cart});
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -89,7 +87,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final total = cart.totalPrice;
 
       final orderNumber =
-          'BN-${DateTime.now().millisecondsSinceEpoch % 100000}';
+          'BN-${FirebaseFirestore.instance.collection('orders').doc().id}';
 
       final order = Order(
         orderNumber: orderNumber,
@@ -143,9 +141,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Не удалось оформить заказ:\n$e',
-          ),
+          content: Text('Не удалось оформить заказ:\n$e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -163,9 +159,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         foregroundColor: Colors.white,
         title: const Text(
           'Оформление заказа',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       body: Form(
@@ -246,9 +240,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 decoration: BoxDecoration(
                   color: const Color(0xFF121212),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: Colors.white10,
-                  ),
+                  border: Border.all(color: Colors.white10),
                 ),
                 child: Row(
                   children: [
@@ -281,9 +273,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 color: const Color(0xFF101010),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: const Color(0xFFD4AF37).withValues(
-                    alpha: 0.25,
-                  ),
+                  color: const Color(0xFFD4AF37).withValues(alpha: 0.25),
                 ),
               ),
               child: Row(
@@ -291,10 +281,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 children: [
                   const Text(
                     'Итого',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 17,
-                    ),
+                    style: TextStyle(color: Colors.white70, fontSize: 17),
                   ),
                   Text(
                     '${_formatPrice(cart.totalPrice)} сум',
@@ -371,9 +358,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             SizedBox(width: 14),
             Text(
               'Загрузка выбранного стола...',
-              style: TextStyle(
-                color: Colors.white70,
-              ),
+              style: TextStyle(color: Colors.white70),
             ),
           ],
         ),
@@ -386,23 +371,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         decoration: BoxDecoration(
           color: const Color(0xFF121212),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: Colors.white10,
-          ),
+          border: Border.all(color: Colors.white10),
         ),
         child: const Row(
           children: [
-            Icon(
-              Icons.table_restaurant_outlined,
-              color: Colors.white54,
-            ),
+            Icon(Icons.table_restaurant_outlined, color: Colors.white54),
             SizedBox(width: 12),
             Expanded(
               child: Text(
                 'Стол не выбран. Заказ можно оформить без привязки к столу.',
-                style: TextStyle(
-                  color: Colors.white70,
-                ),
+                style: TextStyle(color: Colors.white70),
               ),
             ),
           ],
@@ -416,9 +394,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         color: const Color(0xFF121212),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: const Color(0xFFD4AF37).withValues(
-            alpha: 0.45,
-          ),
+          color: const Color(0xFFD4AF37).withValues(alpha: 0.45),
         ),
       ),
       child: Row(
@@ -427,15 +403,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              color: const Color(0xFFD4AF37).withValues(
-                alpha: 0.12,
-              ),
+              color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(
-              Icons.table_restaurant,
-              color: Color(0xFFD4AF37),
-            ),
+            child: const Icon(Icons.table_restaurant, color: Color(0xFFD4AF37)),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -444,10 +415,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               children: [
                 const Text(
                   'Ваш стол',
-                  style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -461,18 +429,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SizedBox(height: 3),
                 Text(
                   '${_floorName(_selectedTable!.floor)} · ${_selectedTable!.tableId}',
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(color: Colors.white54, fontSize: 13),
                 ),
               ],
             ),
           ),
-          const Icon(
-            Icons.check_circle,
-            color: Color(0xFFD4AF37),
-          ),
+          const Icon(Icons.check_circle, color: Color(0xFFD4AF37)),
         ],
       ),
     );
@@ -511,18 +473,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       keyboardType: keyboardType,
       maxLines: maxLines,
       validator: validator,
-      style: const TextStyle(
-        color: Colors.white,
-      ),
+      style: const TextStyle(color: Colors.white),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(
-          color: Colors.white54,
-        ),
-        prefixIcon: Icon(
-          icon,
-          color: const Color(0xFFD4AF37),
-        ),
+        labelStyle: const TextStyle(color: Colors.white54),
+        prefixIcon: Icon(icon, color: const Color(0xFFD4AF37)),
         filled: true,
         fillColor: const Color(0xFF121212),
         border: OutlineInputBorder(
@@ -531,9 +486,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Color(0xFFD4AF37),
-          ),
+          borderSide: const BorderSide(color: Color(0xFFD4AF37)),
         ),
       ),
     );
@@ -582,9 +535,7 @@ class OrderSuccessScreen extends StatelessWidget {
                 height: 90,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFFD4AF37).withValues(
-                    alpha: 0.15,
-                  ),
+                  color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
                 ),
                 child: const Icon(
                   Icons.check,
@@ -645,10 +596,7 @@ class OrderSuccessScreen extends StatelessWidget {
               const Text(
                 'Спасибо за заказ в Baku Nights',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 16,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 16),
               ),
 
               const SizedBox(height: 22),
@@ -669,10 +617,7 @@ class OrderSuccessScreen extends StatelessWidget {
                 height: 54,
                 child: ElevatedButton(
                   onPressed: () {
-                    Navigator.popUntil(
-                      context,
-                      (route) => route.isFirst,
-                    );
+                    Navigator.popUntil(context, (route) => route.isFirst);
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFD4AF37),
@@ -683,10 +628,7 @@ class OrderSuccessScreen extends StatelessWidget {
                   ),
                   child: const Text(
                     'Вернуться в меню',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
