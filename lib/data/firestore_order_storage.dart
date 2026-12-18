@@ -71,4 +71,20 @@ class FirestoreOrderStorage {
   ) {
     return _orders.where('venueId', isEqualTo: venueId).snapshots();
   }
+
+  static Stream<QuerySnapshot<Map<String, dynamic>>> guestOrdersStream(
+    String guestUid,
+    String venueId,
+  ) {
+    return _orders
+        .where('guestUid', isEqualTo: guestUid)
+        .where('venueId', isEqualTo: venueId)
+        .snapshots();
+  }
+
+  static Stream<DocumentSnapshot<Map<String, dynamic>>> orderStream(
+    String orderNumber,
+  ) {
+    return _orders.doc(orderNumber).snapshots();
+  }
 }

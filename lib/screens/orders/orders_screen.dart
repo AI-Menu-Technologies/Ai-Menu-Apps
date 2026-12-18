@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../../data/firestore_order_storage.dart';
+
 import 'package:flutter/material.dart';
 
-import '../../data/order_storage.dart';
 import '../../data/venue_storage.dart';
 import '../../models/order.dart';
 import '../chat/chat_screen.dart';
@@ -18,7 +23,7 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
-  late Future<List<Order>> _ordersFuture;
+  late Stream<List<Order>> _ordersFuture;
 
   @override
   void initState() {
@@ -30,26 +35,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
     _ordersFuture = _loadOrdersForSelectedVenue();
   }
 
-  Future<List<Order>> _loadOrdersForSelectedVenue() async {
-    final selectedVenue = await VenueStorage.getSelectedVenue();
-
-    if (selectedVenue == null) {
-      return [];
+  Stream<List<Order>> _loadOrdersForSelectedVenue() async* {
+    final venue = await VenueStorage.getSelectedVenue();
+    final user = FirebaseAuth.instance.currentUser;
+    if (venue == null || user == null) {
+      yield <Order>[];
+      return;
     }
-
-    final allOrders = await OrderStorage.getOrders();
-
-    return allOrders
-        .where((order) => order.venueId == selectedVenue.venueId)
-        .toList();
+    yield* FirestoreOrderStorage.guestOrdersStream(user.uid, venue.venueId).map(
+      (snapshot) {
+        final orders = snapshot.docs
+            .map((doc) => Order.fromJson(doc.data()))
+            .toList();
+        orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        return orders;
+      },
+    );
   }
 
   Future<void> _openOrder(Order order) async {
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => OrderDetailsScreen(order: order),
-      ),
+      MaterialPageRoute(builder: (context) => OrderDetailsScreen(order: order)),
     );
 
     if (!mounted) return;
@@ -59,7 +66,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Future<void> _refreshOrders() async {
     setState(_reloadOrders);
-    await _ordersFuture;
   }
 
   @override
@@ -80,8 +86,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ),
         ),
       ),
-      body: FutureBuilder<List<Order>>(
-        future: _ordersFuture,
+      body: StreamBuilder<List<Order>>(
+        stream: _ordersFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -96,10 +102,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 child: Text(
                   'Не удалось загрузить заказы.\n\n${snapshot.error}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 15,
-                  ),
+                  style: const TextStyle(color: Colors.white70, fontSize: 15),
                 ),
               ),
             );
@@ -114,10 +117,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 child: Text(
                   'У вас пока нет заказов',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 16,
-                  ),
+                  style: TextStyle(color: Colors.white54, fontSize: 16),
                 ),
               ),
             );
@@ -133,10 +133,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               itemBuilder: (context, index) {
                 final order = orders[index];
 
-                return _OrderCard(
-                  order: order,
-                  onTap: () => _openOrder(order),
-                );
+                return _OrderCard(order: order, onTap: () => _openOrder(order));
               },
             ),
           );
@@ -150,10 +147,7 @@ class _OrderCard extends StatelessWidget {
   final Order order;
   final VoidCallback onTap;
 
-  const _OrderCard({
-    required this.order,
-    required this.onTap,
-  });
+  const _OrderCard({required this.order, required this.onTap});
 
   Color _statusColor(String status) {
     switch (status) {
@@ -176,9 +170,9 @@ class _OrderCard extends StatelessWidget {
 
   String _formatPrice(int price) {
     final formatted = price.toString().replaceAllMapped(
-          RegExp(r'\B(?=(\d{3})+(?!\d))'),
-          (match) => ' ',
-        );
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (match) => ' ',
+    );
     return '$formatted сум';
   }
 
@@ -255,18 +249,12 @@ class _OrderCard extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 _formatDate(order.createdAt),
-                style: const TextStyle(
-                  color: Colors.white54,
-                  fontSize: 13,
-                ),
+                style: const TextStyle(color: Colors.white54, fontSize: 13),
               ),
               const SizedBox(height: 12),
               Text(
                 '${order.items.length} ${order.items.length == 1 ? 'позиция' : 'позиций'}',
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(color: Colors.white70, fontSize: 14),
               ),
               const SizedBox(height: 12),
               Row(
@@ -274,10 +262,7 @@ class _OrderCard extends StatelessWidget {
                   const Expanded(
                     child: Text(
                       'Итого',
-                      style: TextStyle(
-                        color: Colors.white54,
-                        fontSize: 13,
-                      ),
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
                     ),
                   ),
                   Flexible(
@@ -312,10 +297,7 @@ class _OrderCard extends StatelessWidget {
 class OrderDetailsScreen extends StatefulWidget {
   final Order order;
 
-  const OrderDetailsScreen({
-    super.key,
-    required this.order,
-  });
+  const OrderDetailsScreen({super.key, required this.order});
 
   @override
   State<OrderDetailsScreen> createState() => _OrderDetailsScreenState();
@@ -323,12 +305,44 @@ class OrderDetailsScreen extends StatefulWidget {
 
 class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   late Order _order;
+  StreamSubscription<Order>? _orderSubscription;
   bool _waiterCalled = false;
 
   @override
   void initState() {
     super.initState();
     _order = widget.order;
+    _orderSubscription = FirestoreOrderStorage.orderStream(_order.orderNumber)
+        .map((snapshot) {
+          final data = snapshot.data();
+          if (data == null) {
+            throw StateError('Заказ не найден');
+          }
+          return Order.fromJson(data);
+        })
+        .listen(
+          (updatedOrder) {
+            if (!mounted) return;
+            setState(() {
+              _order = updatedOrder;
+            });
+          },
+          onError: (Object error) {
+            if (!mounted) return;
+            debugPrint(error.toString());
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Не удалось обновить статус заказа'),
+              ),
+            );
+          },
+        );
+  }
+
+  @override
+  void dispose() {
+    _orderSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _callWaiter() async {
@@ -342,17 +356,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           ),
           title: const Text(
             'Позвать официанта?',
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
           ),
           content: const Text(
             'Отправить запрос официанту для вашего заказа?',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 14,
-            ),
+            style: TextStyle(color: Colors.white70, fontSize: 14),
           ),
           actions: [
             TextButton(
@@ -413,9 +421,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   String _formatPrice(int price) {
     final formatted = price.toString().replaceAllMapped(
-          RegExp(r'\B(?=(\d{3})+(?!\d))'),
-          (match) => ' ',
-        );
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (match) => ' ',
+    );
     return '$formatted сум';
   }
 
@@ -460,10 +468,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -560,11 +565,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         color: isCurrent
                             ? color
                             : isCompleted
-                                ? Colors.white70
-                                : Colors.white38,
+                            ? Colors.white70
+                            : Colors.white38,
                         fontSize: 14,
-                        fontWeight:
-                            isCurrent ? FontWeight.bold : FontWeight.normal,
+                        fontWeight: isCurrent
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                       ),
                     ),
                   ),
@@ -625,10 +631,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   Expanded(
                     child: Text(
                       item.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                      ),
+                      style: const TextStyle(color: Colors.white, fontSize: 15),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -789,16 +792,14 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       : Icons.notifications_active,
                 ),
                 label: Text(
-                  _waiterCalled
-                      ? 'Запрос отмечен'
-                      : 'Позвать официанта',
+                  _waiterCalled ? 'Запрос отмечен' : 'Позвать официанта',
                   textAlign: TextAlign.center,
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor:
-                      _waiterCalled ? const Color(0xFF242424) : _goldColor,
-                  foregroundColor:
-                      _waiterCalled ? _goldColor : Colors.black,
+                  backgroundColor: _waiterCalled
+                      ? const Color(0xFF242424)
+                      : _goldColor,
+                  foregroundColor: _waiterCalled ? _goldColor : Colors.black,
                   disabledBackgroundColor: const Color(0xFF242424),
                   disabledForegroundColor: _goldColor,
                   shape: RoundedRectangleBorder(
@@ -820,9 +821,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => ChatScreen(
-                        orderNumber: _order.orderNumber,
-                      ),
+                      builder: (context) =>
+                          ChatScreen(orderNumber: _order.orderNumber),
                     ),
                   );
                 },
