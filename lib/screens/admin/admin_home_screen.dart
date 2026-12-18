@@ -1,3 +1,5 @@
+import 'staff_management_screen.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -35,10 +37,10 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
     if (!mounted) return;
 
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      '/',
-      (route) => false,
-    );
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).pushNamedAndRemoveUntil('/', (route) => false);
   }
 
   void _showAdminMenu() {
@@ -46,9 +48,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       context: context,
       backgroundColor: const Color(0xFF151515),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(22),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (context) {
         return SafeArea(
@@ -76,15 +76,10 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 ),
                 const SizedBox(height: 18),
                 ListTile(
-                  leading: const Icon(
-                    Icons.logout,
-                    color: Color(0xFFD4AF37),
-                  ),
+                  leading: const Icon(Icons.logout, color: Color(0xFFD4AF37)),
                   title: const Text(
                     'Выйти',
-                    style: TextStyle(
-                      color: Colors.white,
-                    ),
+                    style: TextStyle(color: Colors.white),
                   ),
                   onTap: () async {
                     Navigator.of(context).pop();
@@ -116,21 +111,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         actions: [
           IconButton(
             onPressed: _showAdminMenu,
-            icon: const Icon(
-              Icons.more_vert,
-              color: Color(0xFFD4AF37),
-            ),
+            icon: const Icon(Icons.more_vert, color: Color(0xFFD4AF37)),
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _pages,
-      ),
+      body: IndexedStack(index: _currentIndex, children: _pages),
       bottomNavigationBar: NavigationBar(
         backgroundColor: const Color(0xFF151515),
-        indicatorColor:
-            const Color(0xFFD4AF37).withValues(alpha: 0.18),
+        indicatorColor: const Color(0xFFD4AF37).withValues(alpha: 0.18),
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) {
           setState(() {
@@ -173,13 +161,11 @@ class _AdminOrdersPage extends StatefulWidget {
   const _AdminOrdersPage();
 
   @override
-  State<_AdminOrdersPage> createState() =>
-      _AdminOrdersPageState();
+  State<_AdminOrdersPage> createState() => _AdminOrdersPageState();
 }
 
-class _AdminOrdersPageState
-    extends State<_AdminOrdersPage> {
-  late final Future<String?> _venueIdFuture;
+class _AdminOrdersPageState extends State<_AdminOrdersPage> {
+  late Future<String?> _venueIdFuture;
 
   @override
   void initState() {
@@ -219,12 +205,9 @@ class _AdminOrdersPageState
     return FutureBuilder<String?>(
       future: _venueIdFuture,
       builder: (context, venueSnapshot) {
-        if (venueSnapshot.connectionState ==
-            ConnectionState.waiting) {
+        if (venueSnapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(
-              color: Color(0xFFD4AF37),
-            ),
+            child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
           );
         }
 
@@ -236,9 +219,7 @@ class _AdminOrdersPageState
                 'Ошибка определения заведения:\n'
                 '${venueSnapshot.error}',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white70,
-                ),
+                style: const TextStyle(color: Colors.white70),
               ),
             ),
           );
@@ -254,23 +235,16 @@ class _AdminOrdersPageState
                 'Не удалось определить заведение '
                 'для этого аккаунта.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 16,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 16),
               ),
             ),
           );
         }
 
-        return StreamBuilder<
-            QuerySnapshot<Map<String, dynamic>>>(
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('orders')
-              .where(
-                'venueId',
-                isEqualTo: venueId,
-              )
+              .where('venueId', isEqualTo: venueId)
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -281,33 +255,26 @@ class _AdminOrdersPageState
                     'Ошибка загрузки заказов:\n'
                     '${snapshot.error}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                    ),
+                    style: const TextStyle(color: Colors.white70),
                   ),
                 ),
               );
             }
 
-            if (snapshot.connectionState ==
-                ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
-                child: CircularProgressIndicator(
-                  color: Color(0xFFD4AF37),
-                ),
+                child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
               );
             }
 
-            final documents =
-                snapshot.data?.docs ?? [];
+            final documents = snapshot.data?.docs ?? [];
 
             final orders = <app_order.Order>[];
 
             for (final document in documents) {
               try {
                 final data = document.data();
-                final order =
-                    app_order.Order.fromJson(data);
+                final order = app_order.Order.fromJson(data);
                 orders.add(order);
               } catch (_) {
                 // Пропускаем документы,
@@ -315,47 +282,36 @@ class _AdminOrdersPageState
               }
             }
 
-            orders.sort(
-              (a, b) =>
-                  b.createdAt.compareTo(a.createdAt),
-            );
+            orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
             final newCount = orders
                 .where(
-                  (order) =>
-                      order.status ==
-                      app_order.OrderStatus.newOrder,
+                  (order) => order.status == app_order.OrderStatus.newOrder,
                 )
                 .length;
 
             final activeCount = orders
                 .where(
                   (order) =>
-                      order.status !=
-                          app_order.OrderStatus.completed &&
-                      order.status !=
-                          app_order.OrderStatus.newOrder,
+                      order.status != app_order.OrderStatus.completed &&
+                      order.status != app_order.OrderStatus.newOrder,
                 )
                 .length;
 
             final completedCount = orders
                 .where(
-                  (order) =>
-                      order.status ==
-                      app_order.OrderStatus.completed,
+                  (order) => order.status == app_order.OrderStatus.completed,
                 )
                 .length;
 
             final totalAmount = orders.fold<int>(
               0,
-              (total, order) =>
-                  total + order.total,
+              (total, order) => total + order.total,
             );
 
             return RefreshIndicator(
               color: const Color(0xFFD4AF37),
-              backgroundColor:
-                  const Color(0xFF1A1A1A),
+              backgroundColor: const Color(0xFF1A1A1A),
               onRefresh: () async {
                 setState(() {
                   _venueIdFuture = _loadVenueId();
@@ -364,14 +320,8 @@ class _AdminOrdersPageState
                 await _venueIdFuture;
               },
               child: ListView(
-                physics:
-                    const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(
-                  16,
-                  16,
-                  16,
-                  30,
-                ),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 30),
                 children: [
                   Row(
                     children: [
@@ -407,8 +357,7 @@ class _AdminOrdersPageState
                         child: _AdminStatCard(
                           title: 'Завершено',
                           value: '$completedCount',
-                          icon:
-                              Icons.check_circle_outline,
+                          icon: Icons.check_circle_outline,
                         ),
                       ),
                     ],
@@ -416,8 +365,7 @@ class _AdminOrdersPageState
                   const SizedBox(height: 10),
                   _AdminStatCard(
                     title: 'Сумма заказов',
-                    value:
-                        '${totalAmount.toString()} сум',
+                    value: '${totalAmount.toString()} сум',
                     icon: Icons.payments_outlined,
                     wide: true,
                   ),
@@ -446,11 +394,7 @@ class _AdminOrdersPageState
                       ),
                     )
                   else
-                    ...orders.map(
-                      (order) => _AdminOrderCard(
-                        order: order,
-                      ),
-                    ),
+                    ...orders.map((order) => _AdminOrderCard(order: order)),
                 ],
               ),
             );
@@ -492,14 +436,10 @@ class _AdminStatCard extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color:
-                  const Color(0xFFD4AF37).withValues(alpha: 0.10),
+              color: const Color(0xFFD4AF37).withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(
-              icon,
-              color: const Color(0xFFD4AF37),
-            ),
+            child: Icon(icon, color: const Color(0xFFD4AF37)),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -508,10 +448,7 @@ class _AdminStatCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(color: Colors.white54, fontSize: 13),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -534,9 +471,7 @@ class _AdminStatCard extends StatelessWidget {
 class _AdminOrderCard extends StatelessWidget {
   final app_order.Order order;
 
-  const _AdminOrderCard({
-    required this.order,
-  });
+  const _AdminOrderCard({required this.order});
 
   Color _statusColor() {
     switch (order.status) {
@@ -567,9 +502,7 @@ class _AdminOrderCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFF151515),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.06),
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -618,10 +551,8 @@ class _AdminOrderCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   [
-                    if (order.floor != null)
-                      'Этаж ${order.floor}',
-                    if (order.tableName != null &&
-                        order.tableName!.isNotEmpty)
+                    if (order.floor != null) 'Этаж ${order.floor}',
+                    if (order.tableName != null && order.tableName!.isNotEmpty)
                       order.tableName!,
                   ].join(' • '),
                   style: const TextStyle(
@@ -643,12 +574,7 @@ class _AdminOrderCard extends StatelessWidget {
           ),
           if (order.phone.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(
-              order.phone,
-              style: const TextStyle(
-                color: Colors.white54,
-              ),
-            ),
+            Text(order.phone, style: const TextStyle(color: Colors.white54)),
           ],
           const SizedBox(height: 12),
           ...order.items.map(
@@ -659,16 +585,12 @@ class _AdminOrderCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '${item.name} × ${item.quantity}',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                      ),
+                      style: const TextStyle(color: Colors.white70),
                     ),
                   ),
                   Text(
                     '${item.price * item.quantity} сум',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                    ),
+                    style: const TextStyle(color: Colors.white70),
                   ),
                 ],
               ),
@@ -685,10 +607,7 @@ class _AdminOrderCard extends StatelessWidget {
               ),
               child: Text(
                 'Комментарий: ${order.comment}',
-                style: const TextStyle(
-                  color: Colors.white54,
-                  fontSize: 13,
-                ),
+                style: const TextStyle(color: Colors.white54, fontSize: 13),
               ),
             ),
           ],
@@ -696,12 +615,7 @@ class _AdminOrderCard extends StatelessWidget {
           Row(
             children: [
               const Expanded(
-                child: Text(
-                  'Итого',
-                  style: TextStyle(
-                    color: Colors.white54,
-                  ),
-                ),
+                child: Text('Итого', style: TextStyle(color: Colors.white54)),
               ),
               Text(
                 '${order.total} сум',
@@ -724,12 +638,7 @@ class _AdminEmployeesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _ComingSoonPage(
-      icon: Icons.people_outline,
-      title: 'Сотрудники',
-      description:
-          'Здесь будет управление официантами, администраторами и другими сотрудниками.',
-    );
+    return const StaffManagementScreen();
   }
 }
 
@@ -766,6 +675,7 @@ class _AdminSettingsPage extends StatelessWidget {
 
   void _showDeleteVenueDialog(BuildContext context) {
     showDialog<void>(
+      useRootNavigator: false,
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
@@ -776,10 +686,7 @@ class _AdminSettingsPage extends StatelessWidget {
           ),
           title: const Row(
             children: [
-              Icon(
-                Icons.warning_amber_rounded,
-                color: Colors.redAccent,
-              ),
+              Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
               SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -798,10 +705,7 @@ class _AdminSettingsPage extends StatelessWidget {
             'с ним данных.\n\n'
             'Сейчас удаление ещё не выполняется, потому что система '
             'регистрации заведений находится в разработке.',
-            style: TextStyle(
-              color: Colors.white70,
-              height: 1.45,
-            ),
+            style: TextStyle(color: Colors.white70, height: 1.45),
           ),
           actions: [
             TextButton(
@@ -810,9 +714,7 @@ class _AdminSettingsPage extends StatelessWidget {
               },
               child: const Text(
                 'Отмена',
-                style: TextStyle(
-                  color: Colors.white70,
-                ),
+                style: TextStyle(color: Colors.white70),
               ),
             ),
             TextButton(
@@ -825,9 +727,7 @@ class _AdminSettingsPage extends StatelessWidget {
                     content: Text(
                       'Удаление будет подключено после '
                       'завершения Firebase-регистрации.',
-                      style: TextStyle(
-                        color: Colors.white,
-                      ),
+                      style: TextStyle(color: Colors.white),
                     ),
                   ),
                 );
@@ -862,10 +762,7 @@ class _AdminSettingsPage extends StatelessWidget {
         const SizedBox(height: 8),
         const Text(
           'Управление основными параметрами заведения.',
-          style: TextStyle(
-            color: Colors.white54,
-            fontSize: 14,
-          ),
+          style: TextStyle(color: Colors.white54, fontSize: 14),
         ),
         const SizedBox(height: 24),
         Container(
@@ -879,11 +776,7 @@ class _AdminSettingsPage extends StatelessWidget {
           ),
           child: const Row(
             children: [
-              Icon(
-                Icons.settings_outlined,
-                color: Color(0xFFD4AF37),
-                size: 28,
-              ),
+              Icon(Icons.settings_outlined, color: Color(0xFFD4AF37), size: 28),
               SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -918,9 +811,7 @@ class _AdminSettingsPage extends StatelessWidget {
           decoration: BoxDecoration(
             color: const Color(0xFF160D0D),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: Colors.redAccent.withValues(alpha: 0.35),
-            ),
+            border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
@@ -950,18 +841,12 @@ class _AdminSettingsPage extends StatelessWidget {
                         SizedBox(height: 5),
                         Text(
                           'Удаление заведения и связанных данных',
-                          style: TextStyle(
-                            color: Colors.white54,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: Colors.white54, fontSize: 13),
                         ),
                       ],
                     ),
                   ),
-                  Icon(
-                    Icons.chevron_right,
-                    color: Colors.redAccent,
-                  ),
+                  Icon(Icons.chevron_right, color: Colors.redAccent),
                 ],
               ),
             ),
@@ -995,15 +880,10 @@ class _ComingSoonPage extends StatelessWidget {
               width: 90,
               height: 90,
               decoration: BoxDecoration(
-                color:
-                    const Color(0xFFD4AF37).withValues(alpha: 0.10),
+                color: const Color(0xFFD4AF37).withValues(alpha: 0.10),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                icon,
-                color: const Color(0xFFD4AF37),
-                size: 46,
-              ),
+              child: Icon(icon, color: const Color(0xFFD4AF37), size: 46),
             ),
             const SizedBox(height: 22),
             Text(

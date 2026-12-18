@@ -275,7 +275,7 @@ class _CartScreenState extends State<CartScreen> {
           color: const Color(0xFF1D1D1D),
           borderRadius: BorderRadius.circular(9),
           border: Border.all(
-            color: const Color(0xFFD4AF37).withOpacity(0.4),
+            color: const Color(0xFFD4AF37).withValues(alpha: 0.4),
           ),
         ),
         child: Icon(

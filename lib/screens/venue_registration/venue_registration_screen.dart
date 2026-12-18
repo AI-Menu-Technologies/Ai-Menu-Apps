@@ -1,8 +1,8 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../admin/admin_home_screen.dart';
+import '../staff/staff_session_screen.dart';
 
 class VenueRegistrationScreen extends StatefulWidget {
   const VenueRegistrationScreen({super.key});
@@ -203,24 +203,27 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       /*
        * 3. Создаём общий профиль пользователя.
        */
-      batch.set(
-        userRef,
-        {
-          'uid': ownerUid,
-          'accountType': 'owner',
-          'displayName': '$ownerFirstName $ownerLastName'.trim(),
-          'email': email,
-          'venueId': venueId,
-          'venueName': venueName,
-          'updatedAt': now,
-          'createdAt': now,
-        },
-        SetOptions(merge: true),
-      );
+      batch.set(userRef, {
+        'uid': ownerUid,
+        'accountType': 'owner',
+        'displayName': '$ownerFirstName $ownerLastName'.trim(),
+        'email': email,
+        'venueId': venueId,
+        'venueName': venueName,
+        'updatedAt': now,
+        'createdAt': now,
+      }, SetOptions(merge: true));
 
       /*
        * Все три записи создаются одной Firestore-транзакцией batch.
        */
+      batch.set(firestore.collection('venue_catalog').doc(venueId), {
+        'venueId': venueId,
+        'name': venueName,
+        'city': _cityController.text.trim(),
+        'logoUrl': null,
+        'status': 'active',
+      });
       await batch.commit();
       firestoreCreated = true;
 
@@ -238,15 +241,11 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: const Color(0xFF1B5E20),
-          content: Text(
-            'Заведение «$venueName» успешно создано.',
-          ),
+          content: Text('Заведение «$venueName» успешно создано.'),
         ),
       );
 
-      await Future<void>.delayed(
-        const Duration(milliseconds: 500),
-      );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
 
       if (!mounted) {
         return;
@@ -258,7 +257,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
        */
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => const AdminHomeScreen(),
+          builder: (_) => StaffSessionScreen(uid: ownerUid, venueId: venueId),
         ),
         (route) => false,
       );
@@ -275,34 +274,26 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
 
       switch (e.code) {
         case 'email-already-in-use':
-          message =
-              'Этот email уже зарегистрирован. Если это ваш аккаунт, используйте вход владельца.';
+          message = 'Этот email уже зарегистрирован. Если это ваш аккаунт, используйте вход владельца.';
           break;
         case 'invalid-email':
           message = 'Некорректный email.';
           break;
         case 'weak-password':
-          message =
-              'Слишком слабый пароль. Используйте минимум 6 символов.';
+          message = 'Слишком слабый пароль. Используйте минимум 6 символов.';
           break;
         case 'operation-not-allowed':
-          message =
-              'Регистрация по email/паролю отключена в Firebase Authentication.';
+          message = 'Регистрация по email/паролю отключена в Firebase Authentication.';
           break;
         case 'network-request-failed':
-          message =
-              'Нет соединения с Firebase. Проверьте интернет и повторите попытку.';
+          message = 'Нет соединения с Firebase. Проверьте интернет и повторите попытку.';
           break;
         default:
-          message =
-              'Ошибка Firebase Authentication: ${e.message ?? e.code}';
+          message = 'Ошибка Firebase Authentication: ${e.message ?? e.code}';
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.red.shade900,
-          content: Text(message),
-        ),
+        SnackBar(backgroundColor: Colors.red.shade900, content: Text(message)),
       );
     } on FirebaseException catch (e) {
       /*
@@ -358,9 +349,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red.shade900,
-          content: Text(
-            'Не удалось создать заведение: $e',
-          ),
+          content: Text('Не удалось создать заведение: $e'),
         ),
       );
     } finally {
@@ -371,6 +360,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       }
     }
   }
+
   void _nextStep() {
     if (_currentStep <= 1) {
       if (!_formKey.currentState!.validate()) {
@@ -463,9 +453,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
         ),
         title: const Text(
           'Регистрация заведения',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
       body: SafeArea(
@@ -492,27 +480,20 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
       child: Row(
-        children: List.generate(
-          7,
-          (index) {
-            final isActive = index <= _currentStep;
+        children: List.generate(7, (index) {
+          final isActive = index <= _currentStep;
 
-            return Expanded(
-              child: Container(
-                height: 4,
-                margin: EdgeInsets.only(
-                  right: index == 6 ? 0 : 5,
-                ),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? const Color(0xFFD4AF37)
-                      : Colors.white12,
-                  borderRadius: BorderRadius.circular(10),
-                ),
+          return Expanded(
+            child: Container(
+              height: 4,
+              margin: EdgeInsets.only(right: index == 6 ? 0 : 5),
+              decoration: BoxDecoration(
+                color: isActive ? const Color(0xFFD4AF37) : Colors.white12,
+                borderRadius: BorderRadius.circular(10),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -556,8 +537,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       children: [
         _buildHeader(
           title: 'Создайте своё заведение',
-          subtitle:
-              'Заполните основную информацию. Позже эти данные можно будет изменить.',
+          subtitle: 'Заполните основную информацию. Позже эти данные можно будет изменить.',
         ),
         const SizedBox(height: 28),
         _buildSectionTitle('Основная информация'),
@@ -640,8 +620,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       children: [
         _buildHeader(
           title: 'Данные владельца',
-          subtitle:
-              'Эти данные будут использоваться для входа в панель управления заведением.',
+          subtitle: 'Эти данные будут использоваться для входа в панель управления заведением.',
         ),
         const SizedBox(height: 28),
         _buildSectionTitle('Личные данные'),
@@ -702,8 +681,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
         const SizedBox(height: 24),
         _buildInfoBox(
           icon: Icons.security_outlined,
-          text:
-              'Аккаунт владельца будет создан автоматически через Firebase Authentication, а заведение будет связано с этим аккаунтом.',
+          text: 'Аккаунт владельца будет создан автоматически через Firebase Authentication, а заведение будет связано с этим аккаунтом.',
         ),
       ],
     );
@@ -715,8 +693,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       children: [
         _buildHeader(
           title: 'Оформление заведения',
-          subtitle:
-              'Добавьте визуальный стиль, чтобы ваше заведение красиво выглядело для гостей.',
+          subtitle: 'Добавьте визуальный стиль, чтобы ваше заведение красиво выглядело для гостей.',
         ),
         const SizedBox(height: 28),
         _buildSectionTitle('Логотип'),
@@ -742,8 +719,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
         _textField(
           controller: _descriptionController,
           label: 'Описание заведения',
-          hint:
-              'Расскажите гостям о вашем заведении, атмосфере, кухне и особенностях...',
+          hint: 'Расскажите гостям о вашем заведении, атмосфере, кухне и особенностях...',
           icon: Icons.description_outlined,
           maxLines: 5,
         ),
@@ -771,8 +747,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       children: [
         _buildHeader(
           title: 'Заведение готово к созданию',
-          subtitle:
-              'Проверьте основные данные. После нажатия «Создать заведение» будет создан аккаунт владельца и само заведение в Firebase.',
+          subtitle: 'Проверьте основные данные. После нажатия «Создать заведение» будет создан аккаунт владельца и само заведение в Firebase.',
         ),
         const SizedBox(height: 28),
         Container(
@@ -817,12 +792,9 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                '${_venueType} • ${_cityController.text.trim()}',
+                '$_venueType • ${_cityController.text.trim()}',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFFD4AF37),
-                  fontSize: 14,
-                ),
+                style: const TextStyle(color: Color(0xFFD4AF37), fontSize: 14),
               ),
               const SizedBox(height: 22),
               _summaryRow(
@@ -852,28 +824,19 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
         const SizedBox(height: 20),
         _buildInfoBox(
           icon: Icons.cloud_done_outlined,
-          text:
-              'Будут созданы: заведение в коллекции venues, профиль владельца и запись владельца в staff_users.',
+          text: 'Будут созданы: заведение в коллекции venues, профиль владельца и запись владельца в staff_users.',
         ),
       ],
     );
   }
 
-  Widget _summaryRow(
-    IconData icon,
-    String title,
-    String value,
-  ) {
+  Widget _summaryRow(IconData icon, String title, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            color: const Color(0xFFD4AF37),
-            size: 20,
-          ),
+          Icon(icon, color: const Color(0xFFD4AF37), size: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -889,10 +852,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                 const SizedBox(height: 2),
                 Text(
                   value.isEmpty ? '—' : value,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
                 ),
               ],
             ),
@@ -914,9 +874,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       decoration: BoxDecoration(
         color: const Color(0xFF111111),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: Colors.white12,
-        ),
+        border: Border.all(color: Colors.white12),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -945,11 +903,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                   color: _primaryColor.withValues(alpha: 0.35),
                 ),
               ),
-              child: Icon(
-                icon,
-                color: _primaryColor,
-                size: 30,
-              ),
+              child: Icon(icon, color: _primaryColor, size: 30),
             ),
             const SizedBox(height: 12),
             Text(
@@ -1009,11 +963,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                   : null,
             ),
             child: isSelected
-                ? const Icon(
-                    Icons.check,
-                    color: Colors.black,
-                    size: 22,
-                  )
+                ? const Icon(Icons.check, color: Colors.black, size: 22)
                 : null,
           ),
         );
@@ -1032,9 +982,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       decoration: BoxDecoration(
         color: const Color(0xFF111111),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: _primaryColor.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: _primaryColor.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1051,10 +999,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                     color: _primaryColor.withValues(alpha: 0.55),
                   ),
                 ),
-                child: Icon(
-                  Icons.storefront_outlined,
-                  color: _primaryColor,
-                ),
+                child: Icon(Icons.storefront_outlined, color: _primaryColor),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1121,9 +1066,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
           decoration: BoxDecoration(
             color: const Color(0xFF111111),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: Colors.white12,
-            ),
+            border: Border.all(color: Colors.white12),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
@@ -1134,15 +1077,9 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                 Icons.keyboard_arrow_down,
                 color: Color(0xFFD4AF37),
               ),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-              ),
+              style: const TextStyle(color: Colors.white, fontSize: 14),
               items: _venueTypes.map((type) {
-                return DropdownMenuItem<String>(
-                  value: type,
-                  child: Text(type),
-                );
+                return DropdownMenuItem<String>(value: type, child: Text(type));
               }).toList(),
               onChanged: (value) {
                 if (value == null) {
@@ -1168,10 +1105,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildHeader(
-          title: title,
-          subtitle: subtitle,
-        ),
+        _buildHeader(title: title, subtitle: subtitle),
         const SizedBox(height: 36),
         Container(
           width: double.infinity,
@@ -1179,17 +1113,11 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
           decoration: BoxDecoration(
             color: const Color(0xFF111111),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: Colors.white12,
-            ),
+            border: Border.all(color: Colors.white12),
           ),
           child: Column(
             children: [
-              Icon(
-                icon,
-                size: 58,
-                color: const Color(0xFFD4AF37),
-              ),
+              Icon(icon, size: 58, color: const Color(0xFFD4AF37)),
               const SizedBox(height: 18),
               const Text(
                 'Раздел в разработке',
@@ -1216,10 +1144,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
     );
   }
 
-  Widget _buildHeader({
-    required String title,
-    required String subtitle,
-  }) {
+  Widget _buildHeader({required String title, required String subtitle}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1255,10 +1180,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
     );
   }
 
-  Widget _buildInfoBox({
-    required IconData icon,
-    required String text,
-  }) {
+  Widget _buildInfoBox({required IconData icon, required String text}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(15),
@@ -1272,11 +1194,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            color: const Color(0xFFD4AF37),
-            size: 21,
-          ),
+          Icon(icon, color: const Color(0xFFD4AF37), size: 21),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -1309,56 +1227,34 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       keyboardType: keyboardType,
       obscureText: obscureText,
       maxLines: obscureText ? 1 : maxLines,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 14,
-      ),
+      style: const TextStyle(color: Colors.white, fontSize: 14),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
-        prefixIcon: Icon(
-          icon,
-          color: const Color(0xFFD4AF37),
-          size: 21,
-        ),
-        labelStyle: TextStyle(
-          color: Colors.white.withValues(alpha: 0.65),
-        ),
-        hintStyle: TextStyle(
-          color: Colors.white.withValues(alpha: 0.30),
-        ),
+        prefixIcon: Icon(icon, color: const Color(0xFFD4AF37), size: 21),
+        labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
+        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.30)),
         filled: true,
         fillColor: const Color(0xFF111111),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Colors.white12,
-          ),
+          borderSide: const BorderSide(color: Colors.white12),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Colors.white12,
-          ),
+          borderSide: const BorderSide(color: Colors.white12),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Color(0xFFD4AF37),
-            width: 1.2,
-          ),
+          borderSide: const BorderSide(color: Color(0xFFD4AF37), width: 1.2),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Colors.redAccent,
-          ),
+          borderSide: const BorderSide(color: Colors.redAccent),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Colors.redAccent,
-          ),
+          borderSide: const BorderSide(color: Colors.redAccent),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
@@ -1374,9 +1270,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
       decoration: BoxDecoration(
         color: Colors.black,
         border: Border(
-          top: BorderSide(
-            color: Colors.white.withValues(alpha: 0.07),
-          ),
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.07)),
         ),
       ),
       child: Row(
@@ -1387,9 +1281,7 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                 onPressed: _isRegistering ? null : _previousStep,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.white,
-                  side: const BorderSide(
-                    color: Colors.white24,
-                  ),
+                  side: const BorderSide(color: Colors.white24),
                   minimumSize: const Size.fromHeight(52),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -1406,8 +1298,8 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFD4AF37),
                 foregroundColor: Colors.black,
-                disabledBackgroundColor:
-                    const Color(0xFFD4AF37).withValues(alpha: 0.45),
+                disabledBackgroundColor: const Color(0xFFD4AF37)
+                    .withValues(alpha: 0.45),
                 minimumSize: const Size.fromHeight(52),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -1420,16 +1312,12 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
                       height: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          Colors.black,
-                        ),
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.black),
                       ),
                     )
                   : Text(
                       isLastStep ? 'Создать заведение' : 'Далее',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
             ),
           ),
@@ -1438,4 +1326,3 @@ class _VenueRegistrationScreenState extends State<VenueRegistrationScreen> {
     );
   }
 }
-

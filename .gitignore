@@ -88,3 +88,8 @@ app.*.map.json
 *.backup
 *.backup.*
 *_backup.*
+
+# Local Firestore audits
+/FIRESTORE_*.json
+/firestore_full_audit_*.json
+/firebase.emulator.local.json

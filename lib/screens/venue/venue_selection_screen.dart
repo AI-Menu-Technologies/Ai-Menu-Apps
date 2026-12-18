@@ -1,12 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../auth/guest_auth_screen.dart';
 import '../auth/staff_login_screen.dart';
 
-enum VenueSelectionMode {
-  guest,
-  staff,
-}
+enum VenueSelectionMode { guest, staff }
 
 class Venue {
   final String id;
@@ -22,39 +20,18 @@ class Venue {
   });
 }
 
-/// Временный список заведений для MVP.
-///
-/// В дальнейшем этот список будет загружаться из Firestore.
-/// Поэтому добавление новых заведений не потребует
-/// переписывания архитектуры приложения.
-const List<Venue> availableVenues = [
-  Venue(
-    id: 'baku_nights_navoiy',
-    name: 'Baku Nights Lounge Bar',
-    city: 'Navoiy',
-  ),
-];
-
 class VenueSelectionScreen extends StatelessWidget {
   final VenueSelectionMode mode;
 
-  const VenueSelectionScreen({
-    super.key,
-    required this.mode,
-  });
+  const VenueSelectionScreen({super.key, required this.mode});
 
-  void _openVenue(
-    BuildContext context,
-    Venue venue,
-  ) {
+  void _openVenue(BuildContext context, Venue venue) {
     if (mode == VenueSelectionMode.guest) {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => GuestAuthScreen(
-            venueId: venue.id,
-            venueName: venue.name,
-          ),
+          builder: (_) =>
+              GuestAuthScreen(venueId: venue.id, venueName: venue.name),
         ),
       );
       return;
@@ -63,10 +40,8 @@ class VenueSelectionScreen extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => StaffLoginScreen(
-          venueId: venue.id,
-          venueName: venue.name,
-        ),
+        builder: (_) =>
+            StaffLoginScreen(venueId: venue.id, venueName: venue.name),
       ),
     );
   }
@@ -85,10 +60,7 @@ class VenueSelectionScreen extends StatelessWidget {
           onPressed: () {
             Navigator.of(context).pop();
           },
-          icon: const Icon(
-            Icons.arrow_back,
-            color: Color(0xFFD4AF37),
-          ),
+          icon: const Icon(Icons.arrow_back, color: Color(0xFFD4AF37)),
         ),
         title: Text(
           isStaff ? 'Выбор заведения' : 'Выбор заведения',
@@ -103,12 +75,7 @@ class VenueSelectionScreen extends StatelessWidget {
         child: CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                24,
-                24,
-                24,
-                12,
-              ),
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
               sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,10 +105,10 @@ class VenueSelectionScreen extends StatelessWidget {
                     Text(
                       isStaff
                           ? 'Выберите заведение, в котором вы работаете. '
-                              'После этого будет выполнена проверка '
-                              'вашего рабочего аккаунта.'
+                                'После этого будет выполнена проверка '
+                                'вашего рабочего аккаунта.'
                           : 'Откройте для себя места, где кухня, '
-                              'атмосфера и стиль создают особенное настроение.',
+                                'атмосфера и стиль создают особенное настроение.',
                       style: const TextStyle(
                         color: Colors.white60,
                         fontSize: 15,
@@ -163,9 +130,9 @@ class VenueSelectionScreen extends StatelessWidget {
                     Text(
                       isStaff
                           ? 'Если вы случайно выбрали не то заведение, '
-                              'нажмите «Назад» и выберите другое.'
+                                'нажмите «Назад» и выберите другое.'
                           : 'От уютного вечера до яркой встречи — '
-                              'найдите место, которое подходит именно вам.',
+                                'найдите место, которое подходит именно вам.',
                       style: const TextStyle(
                         color: Colors.white54,
                         fontSize: 14,
@@ -177,42 +144,72 @@ class VenueSelectionScreen extends StatelessWidget {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                20,
-                20,
-                20,
-                30,
-              ),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final venue = availableVenues[index];
-
-                    return Padding(
-                      padding: const EdgeInsets.only(
-                        bottom: 14,
-                      ),
-                      child: _VenueCard(
-                        venue: venue,
-                        isStaff: isStaff,
-                        onTap: () => _openVenue(
-                          context,
-                          venue,
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+              sliver: SliverToBoxAdapter(
+                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('venue_catalog')
+                      .where('status', isEqualTo: 'active')
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Center(
+                        child: Text(
+                          'Не удалось загрузить заведения.',
+                          style: TextStyle(color: Colors.white70),
                         ),
-                      ),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: Color(0xFFD4AF37),
+                        ),
+                      );
+                    }
+                    final venues =
+                        snapshot.data!.docs
+                            .map((doc) {
+                              final data = doc.data();
+                              return Venue(
+                                id: doc.id,
+                                name: data['name'] as String? ?? '',
+                                city: data['city'] as String? ?? '',
+                                logoUrl: data['logoUrl'] as String?,
+                              );
+                            })
+                            .where((venue) => venue.name.isNotEmpty)
+                            .toList()
+                          ..sort((a, b) => a.name.compareTo(b.name));
+                    if (venues.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'Нет доступных заведений.',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: venues
+                          .map(
+                            (venue) => Padding(
+                              key: ValueKey(venue.id),
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _VenueCard(
+                                venue: venue,
+                                isStaff: isStaff,
+                                onTap: () => _openVenue(context, venue),
+                              ),
+                            ),
+                          )
+                          .toList(),
                     );
                   },
-                  childCount: availableVenues.length,
                 ),
               ),
             ),
             const SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                0,
-                24,
-                30,
-              ),
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 30),
               sliver: SliverToBoxAdapter(
                 child: Text(
                   'Ваш вечер. Ваш выбор. Ваш стиль.',
@@ -256,21 +253,16 @@ class _VenueCard extends StatelessWidget {
             color: const Color(0xFF131313),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
-              color: const Color(0xFFD4AF37).withValues(
-                alpha: 0.28,
-              ),
+              color: const Color(0xFFD4AF37).withValues(alpha: 0.28),
             ),
           ),
           child: Row(
             children: [
-              _VenueLogo(
-                venue: venue,
-              ),
+              _VenueLogo(venue: venue),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       venue.name,
@@ -316,9 +308,7 @@ class _VenueCard extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFD4AF37).withValues(
-                    alpha: 0.12,
-                  ),
+                  color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -338,14 +328,11 @@ class _VenueCard extends StatelessWidget {
 class _VenueLogo extends StatelessWidget {
   final Venue venue;
 
-  const _VenueLogo({
-    required this.venue,
-  });
+  const _VenueLogo({required this.venue});
 
   @override
   Widget build(BuildContext context) {
-    if (venue.logoUrl != null &&
-        venue.logoUrl!.trim().isNotEmpty) {
+    if (venue.logoUrl != null && venue.logoUrl!.trim().isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(18),
         child: Image.network(
@@ -353,11 +340,7 @@ class _VenueLogo extends StatelessWidget {
           width: 70,
           height: 70,
           fit: BoxFit.cover,
-          errorBuilder: (
-            context,
-            error,
-            stackTrace,
-          ) {
+          errorBuilder: (context, error, stackTrace) {
             return _fallback();
           },
         ),
@@ -375,9 +358,7 @@ class _VenueLogo extends StatelessWidget {
         color: const Color(0xFF211C0D),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: const Color(0xFFD4AF37).withValues(
-            alpha: 0.35,
-          ),
+          color: const Color(0xFFD4AF37).withValues(alpha: 0.35),
         ),
       ),
       child: const Icon(
@@ -388,4 +369,3 @@ class _VenueLogo extends StatelessWidget {
     );
   }
 }
-

@@ -23,6 +23,8 @@ service cloud.firestore {
      * ---------------------------------------------------------
      */
 
+    match /venue_catalog/{venueId} { function venueData() { return getAfter(/databases/$(database)/documents/venues/$(venueId)).data; } function validCatalog(d) { let v = venueData(); return d.keys().hasAll(["venueId","name","city","logoUrl","status"]) && d.keys().hasOnly(["venueId","name","city","logoUrl","status"]) && d.venueId == venueId && d.name is string && d.name.size() > 0 && d.name.size() <= 200 && d.city is string && d.city.size() <= 150 && (d.logoUrl == null || (d.logoUrl is string && d.logoUrl.size() <= 2048)) && d.status == "active" && d.name == v.name && d.city == v.city && d.logoUrl == v.get("logoUrl",null) && d.status == v.status; } allow read: if resource.data.status == "active"; allow create, update: if isSignedIn() && venueData().ownerUid == request.auth.uid && validCatalog(request.resource.data); allow delete: if isOwnerOf(venueId); }
+
     match /venues/{venueId} {
 
       // Р С’Р Р†РЎвЂљР С•РЎР‚Р С‘Р В·Р С•Р Р†Р В°Р Р…Р Р…РЎвЂ№Р Вµ Р С—Р С•Р В»РЎРЉР В·Р С•Р Р†Р В°РЎвЂљР ВµР В»Р С‘ Р СР С•Р С–РЎС“РЎвЂљ Р Р†Р С‘Р Т‘Р ВµРЎвЂљРЎРЉ Р В·Р В°Р Р†Р ВµР Т‘Р ВµР Р…Р С‘РЎРЏ.
@@ -64,13 +66,91 @@ service cloud.firestore {
      * ---------------------------------------------------------
      */
 
+    function currentStaffData() {
+      return get(
+        /databases/$(database)/documents/staff_users/$(request.auth.uid)
+      ).data;
+    }
+
+    function isOwnerOf(venueId) {
+      return isStaff()
+        && venueId is string
+        && venueId.size() > 0
+        && currentStaffData().role == 'owner'
+        && currentStaffData().venueId == venueId
+        && exists(
+          /databases/$(database)/documents/venues/$(venueId)
+        )
+        && get(
+          /databases/$(database)/documents/venues/$(venueId)
+        ).data.ownerUid == request.auth.uid;
+    }
+
+    function isAdminOf(venueId) {
+      return isStaff()
+        && venueId is string
+        && venueId.size() > 0
+        && currentStaffData().role == 'admin'
+        && currentStaffData().venueId == venueId;
+    }
+
+    function canViewVenueStaff(venueId) {
+      return isOwnerOf(venueId)
+        || isAdminOf(venueId);
+    }
+
+    function isAssignableStaffRole(role) {
+      return role in ['admin', 'waiter'];
+    }
+
+    function validStaffProfile(data) { return data.get("name", "") is string && data.get("name", "").size() <= 161 && data.get("firstName", "") is string && data.get("firstName", "").size() <= 80 && data.get("lastName", "") is string && data.get("lastName", "").size() <= 80 && data.get("phone", "") is string && data.get("phone", "").size() <= 32; }
+
+    function canUpdateStaffMember(staffUid) {
+      return isOwnerOf(resource.data.venueId)
+        && staffUid != request.auth.uid
+        && isAssignableStaffRole(resource.data.role)
+        && isAssignableStaffRole(request.resource.data.role)
+        && validStaffProfile(request.resource.data)
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'role',
+            'active',
+            'name',
+            'firstName',
+            'lastName',
+            'phone',
+            'updatedAt'
+          ]);
+    }
+
+    match /staff_invitations/{invitationId} {
+function verifiedEmail() { return isSignedIn() && request.auth.token.get("email_verified", false) == true && request.auth.token.get("email", "") == resource.data.email; }
+allow get: if isOwnerOf(resource.data.venueId) || verifiedEmail();
+allow list: if isOwnerOf(resource.data.venueId);
+function validInvitation(d) { return d.keys().hasAll(["venueId","email","role","createdBy","createdAt","expiresAt","status"]) && d.keys().hasOnly(["venueId","email","role","createdBy","createdAt","expiresAt","status"]); }
+function validInvitationData(d) { return d.email is string && d.email.size() > 3 && d.email.size() <= 254 && d.role in ["admin","waiter"] && d.status == "pending"; }
+function validInvitationTime(d) { return d.createdAt == request.time && d.expiresAt is timestamp && d.expiresAt > request.time && d.expiresAt <= request.time + duration.value(24,"h"); }
+allow create: if isOwnerOf(request.resource.data.venueId) && request.resource.data.createdBy == request.auth.uid && validInvitation(request.resource.data) && validInvitationData(request.resource.data) && validInvitationTime(request.resource.data);
+allow update: if isOwnerOf(resource.data.venueId) && resource.data.status == "pending" && request.resource.data.status == "cancelled" && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","cancelledAt"]) && request.resource.data.cancelledAt == request.time;
+function canAcceptInvitation() { return verifiedEmail() && resource.data.status == "pending" && resource.data.expiresAt > request.time && !exists(/databases/$(database)/documents/staff_users/$(request.auth.uid)); }
+function validAcceptedStaff() { let s = getAfter(/databases/$(database)/documents/staff_users/$(request.auth.uid)).data; return s.uid == request.auth.uid && s.email == resource.data.email && s.venueId == resource.data.venueId && s.role == resource.data.role && s.active == true && s.invitationId == invitationId; }
+allow update: if canAcceptInvitation() && validAcceptedStaff() && request.resource.data.status == "accepted" && request.resource.data.acceptedBy == request.auth.uid && request.resource.data.acceptedAt == request.time && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","acceptedBy","acceptedAt"]);
+allow delete: if false; }
+function validInviter(i) { let s = get(/databases/$(database)/documents/staff_users/$(i.createdBy)).data; let v = get(/databases/$(database)/documents/venues/$(i.venueId)).data; return s.active == true && s.role == "owner" && s.venueId == i.venueId && v.ownerUid == i.createdBy && v.status == "active"; }
+function validStaffInvitation(d) { let i = get(/databases/$(database)/documents/staff_invitations/$(d.invitationId)).data; let a = getAfter(/databases/$(database)/documents/staff_invitations/$(d.invitationId)).data; return i.status == "pending" && i.expiresAt > request.time && validInviter(i) && i.email == request.auth.token.get("email", "") && request.auth.token.get("email_verified", false) == true && d.email == i.email && d.role == i.role && d.venueId == i.venueId && a.status == "accepted" && a.acceptedBy == request.auth.uid && a.acceptedAt == request.time; }
+function canCreateInvitedStaff(staffUid,d) { return isSignedIn() && staffUid == request.auth.uid && d.uid == staffUid && d.active == true && isAssignableStaffRole(d.role) && d.invitationId is string && d.invitationId.size() > 0 && d.createdAt == request.time && d.updatedAt == request.time && validStaffProfile(d) && validNewStaffFields(d) && validStaffInvitation(d); }
+function validNewStaffFields(d) { return d.keys().hasAll(["uid","email","role","venueId","active","invitationId","firstName","createdAt","updatedAt"]) && d.keys().hasOnly(["uid","email","role","venueId","venueName","active","invitationId","name","firstName","lastName","phone","createdAt","updatedAt"]) && d.firstName is string && d.firstName.size() > 0 && d.firstName.size() <= 80 && d.get("venueName","") is string && d.get("venueName","").size() <= 200; }
+
+
     match /staff_users/{staffUid} {
+      allow create: if canCreateInvitedStaff(staffUid, request.resource.data);
 
       /*
        * Р РЋР С•РЎвЂљРЎР‚РЎС“Р Т‘Р Р…Р С‘Р С”/Р Р†Р В»Р В°Р Т‘Р ВµР В»Р ВµРЎвЂ  Р СР С•Р В¶Р ВµРЎвЂљ РЎвЂЎР С‘РЎвЂљР В°РЎвЂљРЎРЉ РЎвЂљР С•Р В»РЎРЉР С”Р С• РЎРѓР Р†Р С•Р в„– Р С—РЎР‚Р С•РЎвЂћР С‘Р В»РЎРЉ.
        */
-      allow read: if isSignedIn()
-        && request.auth.uid == staffUid;
+      allow get: if isSignedIn() && (request.auth.uid == staffUid || canViewVenueStaff(resource.data.venueId)); allow list: if canViewVenueStaff(resource.data.venueId);
 
       /*
        * Р СџР ВµРЎР‚Р Р†Р С•Р Р…Р В°РЎвЂЎР В°Р В»РЎРЉР Р…Р С•Р Вµ РЎРѓР С•Р В·Р Т‘Р В°Р Р…Р С‘Р Вµ Р Р†Р В»Р В°Р Т‘Р ВµР В»РЎРЉРЎвЂ Р В°.
@@ -100,11 +180,15 @@ service cloud.firestore {
        */
       allow update: if isSignedIn()
         && request.auth.uid == staffUid
+        && resource.data.active == true
+        && validStaffProfile(request.resource.data)
+        && request.resource.data.updatedAt == request.time
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.role == resource.data.role
         && request.resource.data.venueId == resource.data.venueId
-        && request.resource.data.active == resource.data.active;
+        && request.resource.data.active == resource.data.active && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','firstName','lastName','phone','updatedAt']);
+      allow update: if canUpdateStaffMember(staffUid);
 
       allow delete: if false;
     }
@@ -204,13 +288,7 @@ service cloud.firestore {
      * ---------------------------------------------------------
      */
 
-    function staffOf(venueId) {
-      return isStaff()
-        && venueId is string
-        && get(
-          /databases/$(database)/documents/staff_users/$(request.auth.uid)
-        ).data.venueId == venueId;
-    }
+    function staffOf(venueId) { return isStaff() && venueId is string && venueId.size() > 0 && currentStaffData().role in ['owner', 'admin', 'waiter'] && currentStaffData().venueId == venueId; }
 
     function ownsOrder(data) {
       return isSignedIn()
@@ -331,4 +409,3 @@ service cloud.firestore {
     }
   }
 }
-

@@ -1,8 +1,8 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../admin/admin_home_screen.dart';
+import '../staff/staff_session_screen.dart';
 
 class OwnerLoginScreen extends StatefulWidget {
   const OwnerLoginScreen({super.key});
@@ -26,6 +26,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
   }
 
   Future<void> _login() async {
+    if (_isLoading || !mounted) return;
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
@@ -38,13 +39,18 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
       _isLoading = true;
     });
 
+    String? signedInUid;
+    bool sessionHandedOff = false;
+
     try {
       final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
 
+      debugPrint('OWNER AUTH SUCCESS');
       final user = credential.user;
+      signedInUid = user?.uid;
 
       if (user == null) {
         throw FirebaseAuthException(
@@ -56,7 +62,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
       final doc = await FirebaseFirestore.instance
           .collection('staff_users')
           .doc(user.uid)
-          .get();
+          .get(const GetOptions(source: Source.server));
 
       if (!doc.exists) {
         await FirebaseAuth.instance.signOut();
@@ -64,6 +70,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
         return;
       }
 
+      debugPrint('OWNER PROFILE FOUND');
       final data = doc.data();
 
       if (data == null) {
@@ -91,13 +98,33 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
         return;
       }
 
+      final venueId = (data['venueId'] ?? '').toString().trim();
+      if (venueId.isEmpty) {
+        await FirebaseAuth.instance.signOut();
+        _showMessage('Аккаунт не привязан к заведению.');
+        return;
+      }
+      final venue = await FirebaseFirestore.instance
+          .collection('venues')
+          .doc(venueId)
+          .get(const GetOptions(source: Source.server));
+      if (FirebaseAuth.instance.currentUser?.uid != user.uid) return;
+      if (!venue.exists || venue.data()?['ownerUid'] != user.uid) {
+        await FirebaseAuth.instance.signOut();
+        _showMessage('Не подтверждены права владельца заведения.');
+        return;
+      }
+      if (!mounted) return;
+
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => const AdminHomeScreen(),
+          builder: (_) => StaffSessionScreen(uid: user.uid, venueId: venueId),
         ),
         (route) => false,
       );
+      sessionHandedOff = true;
     } on FirebaseAuthException catch (e) {
+      debugPrint('OWNER AUTH ERROR: ${e.code}');
       String message;
 
       switch (e.code) {
@@ -117,9 +144,20 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
       }
 
       _showMessage(message);
-    } catch (e) {
+    } catch (e, stack) {
+      debugPrint('OWNER LOGIN ERROR: $e');
+      debugPrintStack(stackTrace: stack);
       _showMessage('Произошла ошибка при входе.');
     } finally {
+      if (!sessionHandedOff &&
+          signedInUid != null &&
+          FirebaseAuth.instance.currentUser?.uid == signedInUid) {
+        try {
+          await FirebaseAuth.instance.signOut();
+        } catch (_) {
+          _showMessage('Не удалось завершить авторизацию. Повторите попытку.');
+        }
+      }
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -152,17 +190,11 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
         elevation: 0,
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
-          icon: const Icon(
-            Icons.arrow_back,
-            color: Color(0xFFD4AF37),
-          ),
+          icon: const Icon(Icons.arrow_back, color: Color(0xFFD4AF37)),
         ),
         title: const Text(
           'Вход владельца',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
       ),
       body: SafeArea(
@@ -205,10 +237,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
                 const Text(
                   'Войдите в панель управления своим заведением',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 15,
-                  ),
+                  style: TextStyle(color: Colors.white54, fontSize: 15),
                 ),
 
                 const SizedBox(height: 36),
@@ -232,15 +261,11 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Colors.white12,
-                      ),
+                      borderSide: const BorderSide(color: Colors.white12),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Color(0xFFD4AF37),
-                      ),
+                      borderSide: const BorderSide(color: Color(0xFFD4AF37)),
                     ),
                   ),
                 ),
@@ -280,15 +305,11 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Colors.white12,
-                      ),
+                      borderSide: const BorderSide(color: Colors.white12),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Color(0xFFD4AF37),
-                      ),
+                      borderSide: const BorderSide(color: Color(0xFFD4AF37)),
                     ),
                   ),
                 ),
@@ -303,8 +324,8 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFD4AF37),
                       foregroundColor: Colors.black,
-                      disabledBackgroundColor:
-                          const Color(0xFFD4AF37).withValues(alpha: 0.45),
+                      disabledBackgroundColor: const Color(0xFFD4AF37)
+                          .withValues(alpha: 0.45),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -333,10 +354,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
                 const Text(
                   'Доступ предоставляется только владельцу заведения.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white30,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Colors.white30, fontSize: 12),
                 ),
               ],
             ),

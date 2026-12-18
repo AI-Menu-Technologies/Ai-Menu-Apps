@@ -1,8 +1,10 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'staff_registration_screen.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../staff/staff_role_router.dart';
+import '../staff/staff_session_screen.dart';
 
 class StaffLoginScreen extends StatefulWidget {
   final String venueId;
@@ -19,17 +21,72 @@ class StaffLoginScreen extends StatefulWidget {
 }
 
 class _StaffLoginScreenState extends State<StaffLoginScreen> {
-  final TextEditingController _emailController =
-      TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
 
-  final TextEditingController _passwordController =
-      TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
 
   bool _loading = false;
   bool _obscurePassword = true;
   String? _errorText;
 
+  Future<void> _openRegistration() async {
+    if (_loading || !mounted) return;
+    setState(() {
+      _loading = true;
+      _errorText = null;
+    });
+    try {
+      final auth = FirebaseAuth.instance;
+      final current = auth.currentUser;
+      if (current != null) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Переключить аккаунт?'),
+            content: const Text(
+              'Для регистрации необходимо выйти из текущего аккаунта. Доступ к текущей гостевой сессии может быть потерян.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Отмена'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Выйти и продолжить'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+        if (auth.currentUser?.uid != current.uid) {
+          throw StateError('Сессия изменилась.');
+        }
+        await auth.signOut();
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => StaffRegistrationScreen(
+            venueId: widget.venueId,
+            venueName: widget.venueName,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () =>
+              _errorText = 'Не удалось переключить аккаунт. Попробуйте снова.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   Future<void> _login() async {
+    if (_loading || !mounted) return;
     final email = _emailController.text.trim().toLowerCase();
     final password = _passwordController.text.trim();
 
@@ -45,35 +102,28 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       _errorText = null;
     });
 
+    String? signedInUid;
+    bool sessionHandedOff = false;
+
     try {
-      final credential =
-          await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
 
       final user = credential.user;
+      signedInUid = user?.uid;
 
       if (user == null) {
-        throw Exception(
-          'Firebase не вернул пользователя.',
-        );
+        throw Exception('Firebase не вернул пользователя.');
       }
 
       final uid = user.uid;
 
-      debugPrint('========================================');
-      debugPrint('STAFF LOGIN');
-      debugPrint('AUTH UID: $uid');
-      debugPrint('AUTH EMAIL: ${user.email}');
-      debugPrint('SELECTED VENUE ID: ${widget.venueId}');
-      debugPrint('SELECTED VENUE NAME: ${widget.venueName}');
-      debugPrint('========================================');
-
       final staffDocument = await FirebaseFirestore.instance
           .collection('staff_users')
           .doc(uid)
-          .get();
+          .get(const GetOptions(source: Source.server));
 
       if (!staffDocument.exists) {
         await FirebaseAuth.instance.signOut();
@@ -86,7 +136,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           _errorText =
               'Профиль сотрудника не найден.\n\n'
               'UID:\n$uid';
-          _loading = false;
         });
 
         return;
@@ -102,37 +151,19 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
         }
 
         setState(() {
-          _errorText =
-              'Не удалось получить данные сотрудника.';
-          _loading = false;
+          _errorText = 'Не удалось получить данные сотрудника.';
         });
 
         return;
       }
 
-      debugPrint('========================================');
-      debugPrint('FIRESTORE STAFF DATA');
-      debugPrint('STAFF UID: $uid');
-      debugPrint('STAFF DATA: $data');
-      debugPrint('STAFF KEYS: ${data.keys.toList()}');
-      debugPrint('RAW ROLE VALUE: ${data['role']}');
-      debugPrint(
-        'RAW ROLE TYPE: ${data['role']?.runtimeType}',
-      );
-      debugPrint('RAW VENUE ID: ${data['venueId']}');
-      debugPrint('RAW VENUE NAME: ${data['venueName']}');
-      debugPrint('========================================');
-
       final active = data['active'] == true;
 
-      final staffEmail =
-          (data['email']?.toString() ?? '').trim().toLowerCase();
+      final staffEmail = (data['email']?.toString() ?? '').trim().toLowerCase();
 
-      final staffVenueId =
-          (data['venueId']?.toString() ?? '').trim();
+      final staffVenueId = (data['venueId']?.toString() ?? '').trim();
 
-      final staffVenueName =
-          (data['venueName']?.toString() ?? '').trim();
+      final staffVenueName = (data['venueName']?.toString() ?? '').trim();
 
       String role = '';
 
@@ -144,8 +175,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 
       if (role.isEmpty) {
         for (final entry in data.entries) {
-          final normalizedKey =
-              entry.key.toString().trim().toLowerCase();
+          final normalizedKey = entry.key.toString().trim().toLowerCase();
 
           if (normalizedKey == 'role') {
             role = entry.value.toString().trim().toLowerCase();
@@ -153,19 +183,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           }
         }
       }
-
-      debugPrint('========================================');
-      debugPrint('STAFF UID: $uid');
-      debugPrint('STAFF DATA: $data');
-      debugPrint('STAFF EMAIL: $staffEmail');
-      debugPrint('AUTH EMAIL: $email');
-      debugPrint('STAFF ROLE: $role');
-      debugPrint('STAFF ACTIVE: $active');
-      debugPrint('STAFF VENUE ID: $staffVenueId');
-      debugPrint('STAFF VENUE NAME: $staffVenueName');
-      debugPrint('SELECTED VENUE ID: ${widget.venueId}');
-      debugPrint('SELECTED VENUE NAME: ${widget.venueName}');
-      debugPrint('========================================');
 
       if (!active) {
         await FirebaseAuth.instance.signOut();
@@ -178,7 +195,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           _errorText =
               'Аккаунт сотрудника отключён.\n\n'
               'Активен: false';
-          _loading = false;
         });
 
         return;
@@ -195,7 +211,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           _errorText =
               'Email аккаунта не совпадает '
               'с профилем сотрудника.';
-          _loading = false;
         });
 
         return;
@@ -213,7 +228,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               'Ваш рабочий аккаунт пока не привязан '
               'к заведению.\n\n'
               'Обратитесь к администратору.';
-          _loading = false;
         });
 
         return;
@@ -233,13 +247,12 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               'Выбрано:\n${widget.venueName}\n\n'
               'Аккаунт сотрудника привязан к:\n'
               '${staffVenueName.isNotEmpty ? staffVenueName : staffVenueId}';
-          _loading = false;
         });
 
         return;
       }
 
-      if (role.isEmpty) {
+      if (!const ['owner', 'admin', 'waiter'].contains(role)) {
         await FirebaseAuth.instance.signOut();
 
         if (!mounted) {
@@ -250,31 +263,34 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           _errorText =
               'Для вашего аккаунта не указана роль.\n\n'
               'Обратитесь к администратору.';
-          _loading = false;
         });
 
         return;
       }
 
-      debugPrint('========================================');
-      debugPrint('ROLE ROUTER');
-      debugPrint('Передаём роль: $role');
-      debugPrint('VENUE ID: ${widget.venueId}');
-      debugPrint('VENUE NAME: ${widget.venueName}');
-      debugPrint('========================================');
-
       if (!mounted) {
         return;
       }
 
+      if (role == 'owner') {
+        final venue = await FirebaseFirestore.instance
+            .collection('venues')
+            .doc(staffVenueId)
+            .get(const GetOptions(source: Source.server));
+        if (!venue.exists || venue.data()?['ownerUid'] != uid) {
+          throw StateError('Не подтверждены права владельца заведения.');
+        }
+      }
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (context) => StaffRoleRouter(
-            role: role,
-          ),
+          builder: (context) =>
+              StaffSessionScreen(uid: uid, venueId: widget.venueId),
         ),
         (route) => false,
       );
+      sessionHandedOff = true;
     } on FirebaseAuthException catch (e) {
       String message;
 
@@ -312,7 +328,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       if (mounted) {
         setState(() {
           _errorText = message;
-          _loading = false;
         });
       }
     } on FirebaseException catch (e) {
@@ -322,16 +337,27 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               'Ошибка Firebase:\n'
               '${e.code}\n'
               '${e.message ?? ''}';
-          _loading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           _errorText = 'Ошибка:\n$e';
-          _loading = false;
         });
       }
+    } finally {
+      if (!sessionHandedOff &&
+          signedInUid != null &&
+          FirebaseAuth.instance.currentUser?.uid == signedInUid) {
+        try {
+          await FirebaseAuth.instance.signOut();
+        } catch (_) {
+          if (mounted) {
+            setState(() => _errorText = 'Не удалось завершить авторизацию.');
+          }
+        }
+      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -356,20 +382,12 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               : () {
                   Navigator.of(context).pop();
                 },
-          icon: const Icon(
-            Icons.arrow_back,
-            color: Color(0xFFD4AF37),
-          ),
+          icon: const Icon(Icons.arrow_back, color: Color(0xFFD4AF37)),
         ),
-        iconTheme: const IconThemeData(
-          color: Color(0xFFD4AF37),
-        ),
+        iconTheme: const IconThemeData(color: Color(0xFFD4AF37)),
         title: const Text(
           'Вход персонала',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
       ),
       body: SafeArea(
@@ -385,8 +403,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                   width: 82,
                   height: 82,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD4AF37)
-                        .withValues(alpha: 0.12),
+                    color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
@@ -430,10 +447,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                 child: Text(
                   'AI Menu Apps • Рабочий аккаунт',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
                 ),
               ),
 
@@ -441,10 +455,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 
               const Text(
                 'Email',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
 
               const SizedBox(height: 8),
@@ -452,14 +463,10 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               TextField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
-                style: const TextStyle(
-                  color: Colors.white,
-                ),
+                style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Email сотрудника',
-                  hintStyle: const TextStyle(
-                    color: Colors.white30,
-                  ),
+                  hintStyle: const TextStyle(color: Colors.white30),
                   filled: true,
                   fillColor: const Color(0xFF191919),
                   prefixIcon: const Icon(
@@ -477,10 +484,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 
               const Text(
                 'Пароль',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
 
               const SizedBox(height: 8),
@@ -491,14 +495,10 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                 onSubmitted: (_) {
                   _login();
                 },
-                style: const TextStyle(
-                  color: Colors.white,
-                ),
+                style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Введите пароль',
-                  hintStyle: const TextStyle(
-                    color: Colors.white30,
-                  ),
+                  hintStyle: const TextStyle(color: Colors.white30),
                   filled: true,
                   fillColor: const Color(0xFF191919),
                   prefixIcon: const Icon(
@@ -508,8 +508,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                   suffixIcon: IconButton(
                     onPressed: () {
                       setState(() {
-                        _obscurePassword =
-                            !_obscurePassword;
+                        _obscurePassword = !_obscurePassword;
                       });
                     },
                     icon: Icon(
@@ -558,8 +557,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFD4AF37),
                     foregroundColor: Colors.black,
-                    disabledBackgroundColor:
-                        const Color(0xFF242424),
+                    disabledBackgroundColor: const Color(0xFF242424),
                     disabledForegroundColor: Colors.white38,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -586,6 +584,18 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 
               const SizedBox(height: 18),
 
+              TextButton.icon(
+                onPressed: _loading ? null : _openRegistration,
+                icon: const Icon(
+                  Icons.person_add_alt_1,
+                  color: Color(0xFFD4AF37),
+                ),
+                label: const Text(
+                  'Зарегистрироваться по приглашению',
+                  style: TextStyle(color: Color(0xFFD4AF37)),
+                ),
+              ),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -598,16 +608,12 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                   icon: const Icon(Icons.arrow_back),
                   label: const Text(
                     'Вернуться к выбору заведения',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFFD4AF37),
                     side: BorderSide(
-                      color: const Color(0xFFD4AF37)
-                          .withValues(alpha: 0.6),
+                      color: const Color(0xFFD4AF37).withValues(alpha: 0.6),
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
